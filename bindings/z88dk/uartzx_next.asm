@@ -18,6 +18,8 @@
     INCLUDE "next_baud_2000000.inc"
     INCLUDE "next_baud_khz.inc"
     INCLUDE "send.inc"
+    INCLUDE "ring256.inc"
+    INCLUDE "next_ring256_fast.inc"
     INCLUDE "uartzx_common.inc"
 
     PUBLIC _uartzx_set_baud
@@ -28,7 +30,7 @@
     PUBLIC _uartzx_baud_khz_1152000, _uartzx_baud_khz_2000000
     PUBLIC _uartzx_write, _uartzx_try_write, _uartzx_write_block
     PUBLIC _uartzx_rx_errors, _uartzx_read_block_now
-    PUBLIC _uartzx_flush_budget, _uartzx_tx_idle
+    PUBLIC _uartzx_flush_budget, _uartzx_tx_idle, _uartzx_ring_drain
 
 _uartzx_set_baud EQU uart_set_baud
 _uartzx_flow_enable EQU uart_flow_enable
@@ -124,6 +126,14 @@ _uartzx_tx_idle:
     ld h, 0
     ret
 
+_uartzx_ring_drain:
+    ld b, l
+    call uart_ring_drain_fast
+    ld l, a
+    ld h, 0
+    ret
+
     SECTION bss_user
 
     INCLUDE "next_vars.inc"
+    INCLUDE "ring256_vars.inc"

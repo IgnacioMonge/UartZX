@@ -18,6 +18,7 @@ DIVMMC_C = """
 #include "uartzx.h"
 
 uint8_t rx_buf[264];
+uint8_t ring_raw[512];
 const uint8_t tx_data[6] = { 0x00, 0x41, 0x7F, 0x80, 0xFF, 0x0D };
 
 int main(void) { return 0; }
@@ -93,6 +94,24 @@ uint16_t test_divmmc_tx_fail_latch(void) {
     if (uartzx_write_string("NO") != 1u) return 5;
     return 0u;
 }
+
+uint16_t test_divmmc_ring(void) {
+    uint8_t *ring = (uint8_t *)(((uint16_t)ring_raw + 255u) & 0xFF00u);
+    uint8_t drained;
+
+    uartzx_ring_init(ring);
+    if (uartzx_ring_used() != 0u || uartzx_ring_free() != 255u) return 1;
+    if (uartzx_ring_pop() != UARTZX_NO_BYTE) return 2;
+    if (uartzx_ring_push(0x12u) != 1u) return 3;
+    if (uartzx_ring_used() != 1u || uartzx_ring_free() != 254u) return 4;
+    if (uartzx_ring_pop() != 0x12) return 5;
+    drained = uartzx_ring_drain(4u);
+    if (drained != 1u) return 6;
+    if (uartzx_ring_pop() != 0x41) return 7;
+    uartzx_ring_clear();
+    if (uartzx_ring_used() != 0u) return 8;
+    return 0u;
+}
 """
 
 NEXT_C = """
@@ -100,6 +119,7 @@ NEXT_C = """
 #include "uartzx.h"
 
 uint8_t rx_buf[264];
+uint8_t ring_raw[512];
 const uint8_t tx_data[8] = { 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80 };
 
 int main(void) { return 0; }
@@ -183,6 +203,29 @@ uint16_t test_next_reset_and_idle(void) {
     uartzx_esp_reset();
     return uartzx_tx_idle();
 }
+
+uint16_t test_next_ring_wraparound(void) {
+    uint8_t *ring = (uint8_t *)(((uint16_t)ring_raw + 255u) & 0xFF00u);
+    uint16_t i;
+
+    uartzx_ring_init(ring);
+    for (i = 0u; i < 245u; ++i) {
+        if (uartzx_ring_push((uint8_t)i) != 1u) return 1;
+    }
+    for (i = 0u; i < 240u; ++i) {
+        if (uartzx_ring_pop() != (int16_t)i) return 2;
+    }
+    if (uartzx_ring_drain(32u) != 20u) return 3;
+    if (uartzx_ring_used() != 25u) return 4;
+    for (i = 240u; i < 245u; ++i) {
+        if (uartzx_ring_pop() != (int16_t)i) return 5;
+    }
+    for (i = 0u; i < 20u; ++i) {
+        if (uartzx_ring_pop() != (int16_t)(0x80u + i)) return 6;
+    }
+    if (uartzx_ring_pop() != UARTZX_NO_BYTE) return 7;
+    return 0u;
+}
 """
 
 
@@ -258,6 +301,12 @@ class Z88dkBindings(unittest.TestCase):
                 uart.busy_until = d.clock() + 100_000
                 d.call("_test_divmmc_tx_fail_latch")
                 self.assertEqual(d.m.hl, 0)
+                uart = ZxUnoUart()
+                d = Driver((), uart, linked=linked)
+                d.call("uart_init")
+                uart.feed(b"ABC")
+                d.call("_test_divmmc_ring")
+                self.assertEqual(d.m.hl, 0)
                 self.assertEqual(uart.errors, [])
 
     def test_next_c_bindings_across_compilers(self):
@@ -301,6 +350,10 @@ class Z88dkBindings(unittest.TestCase):
                 d.call("_test_next_reset_and_idle")
                 self.assertEqual(d.m.hl, 1)
                 self.assertEqual([v for _, v in uart.reset], [0x80, 0x00, 0x80, 0x00])
+                d.call("uart_init")
+                uart.feed(bytes(0x80 + i for i in range(20)))
+                d.call("_test_next_ring_wraparound")
+                self.assertEqual(d.m.hl, 0)
                 self.assertEqual(uart.errors, [])
 
 

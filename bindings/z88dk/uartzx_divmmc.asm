@@ -5,9 +5,10 @@
     INCLUDE "divmmc.inc"
     INCLUDE "divmmc_try_write_fast.inc"
     INCLUDE "send.inc"
+    INCLUDE "ring256.inc"
     INCLUDE "uartzx_common.inc"
 
-    PUBLIC _uartzx_write, _uartzx_try_write, _uartzx_write_block
+    PUBLIC _uartzx_write, _uartzx_try_write, _uartzx_write_block, _uartzx_ring_drain
 
 _uartzx_write:
     call uart_write_fast        ; fastcall byte is already in L
@@ -40,6 +41,14 @@ _uartzx_write_block:
     sbc hl, bc
     ret
 
+_uartzx_ring_drain:
+    ld b, l
+    call uart_ring_drain
+    ld l, a
+    ld h, 0
+    ret
+
     SECTION bss_user
 
     INCLUDE "divmmc_vars.inc"
+    INCLUDE "ring256_vars.inc"

@@ -44,6 +44,18 @@ extern uint8_t uartzx_write_string(const char *s) __z88dk_fastcall;
 /* Nonzero when a previous blocking TX timed out (cleared only by uartzx_init). */
 extern uint8_t uartzx_tx_failed(void);
 
+/*
+ * Optional 256-byte page-aligned SPSC circular RX ring (255-byte capacity).
+ * buf256 MUST be 256-byte aligned: (((uint16_t)buf256) & 0xFFu) == 0.
+ */
+extern void uartzx_ring_init(uint8_t *buf256) __z88dk_fastcall;
+extern void uartzx_ring_clear(void);
+extern uint8_t uartzx_ring_used(void);
+extern uint8_t uartzx_ring_free(void);
+extern uint8_t uartzx_ring_push(uint8_t byte) __z88dk_fastcall;   /* 1 stored, 0 full */
+extern int16_t uartzx_ring_pop(void);                             /* 0..255 or -1 */
+extern uint8_t uartzx_ring_drain(uint8_t max_bytes) __z88dk_fastcall;
+
 /* ZX Spectrum Next extensions (implemented only by uartzx_next.asm) */
 extern uint8_t uartzx_rx_errors(void);
 extern uint16_t uartzx_read_block_now(uint8_t *buf, uint16_t room) __smallc __z88dk_callee;
