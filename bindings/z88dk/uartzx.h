@@ -1,0 +1,68 @@
+#ifndef UARTZX_H
+#define UARTZX_H
+
+#include <stdint.h>
+
+/*
+ * C bindings for UartZX (divMMC / ZX-Uno and ZX Spectrum Next).
+ * Link exactly one backend object: uartzx_divmmc.asm OR uartzx_next.asm.
+ * Multi-argument functions use __smallc __z88dk_callee with 16-bit args so the
+ * stack layout is identical across sccz80, zsdcc_iy, and zsdcc_ix.
+ */
+
+#define UARTZX_NO_BYTE        (-1)
+
+#define UARTZX_ERR_OVERFLOW   0x04u
+#define UARTZX_ERR_FRAMING    0x40u
+
+#define UARTZX_TX_OK          0u
+#define UARTZX_TX_BUSY        1u
+#define UARTZX_TX_FAILED      2u
+#define UARTZX_TX_BUSY_RX     0x81u   /* divMMC: TX busy and an RX byte is held */
+
+/* Shared API (divMMC / ZX-Uno and ZX Spectrum Next) */
+extern void uartzx_init(void);
+extern int16_t uartzx_read(void);
+extern int16_t uartzx_read_raw(void);
+extern uint8_t uartzx_ready(void);
+extern uint8_t uartzx_write(uint8_t byte) __z88dk_fastcall;
+extern uint8_t uartzx_try_write(uint8_t byte) __z88dk_fastcall;
+extern uint8_t uartzx_flush(void);
+
+/*
+ * Read up to min(room, 256) bytes into buf. room == 0 returns 0 safely.
+ * divMMC: stops after a brief idle window; Next: stops on idle or RX error.
+ */
+extern uint16_t uartzx_read_block(uint8_t *buf, uint16_t room) __smallc __z88dk_callee;
+
+/* Send up to len bytes from buf; returns exact byte count accepted (0..len). */
+extern uint16_t uartzx_write_block(const uint8_t *buf, uint16_t len) __smallc __z88dk_callee;
+
+/* Send NUL-terminated string; returns 0 if completely sent, 1 on TX failure. */
+extern uint8_t uartzx_write_string(const char *s) __z88dk_fastcall;
+
+/* Nonzero when a previous blocking TX timed out (cleared only by uartzx_init). */
+extern uint8_t uartzx_tx_failed(void);
+
+/* ZX Spectrum Next extensions (implemented only by uartzx_next.asm) */
+extern uint8_t uartzx_rx_errors(void);
+extern uint16_t uartzx_read_block_now(uint8_t *buf, uint16_t room) __smallc __z88dk_callee;
+extern uint8_t uartzx_flush_budget(uint16_t samples) __z88dk_fastcall;
+extern uint8_t uartzx_tx_idle(void);
+extern void uartzx_flow_enable(void);
+extern void uartzx_flow_disable(void);
+extern void uartzx_esp_reset_assert(void);
+extern void uartzx_esp_reset_release(void);
+extern void uartzx_esp_reset(void);
+extern void uartzx_set_baud(const uint16_t *table) __z88dk_fastcall;
+
+extern const uint16_t uartzx_baud_9600[8];
+extern const uint16_t uartzx_baud_57600[8];
+extern const uint16_t uartzx_baud_115200[8];
+extern const uint16_t uartzx_baud_230400[8];
+extern const uint16_t uartzx_baud_1152000[8];
+extern const uint16_t uartzx_baud_2000000[8];
+extern const uint16_t uartzx_baud_khz_1152000[8];
+extern const uint16_t uartzx_baud_khz_2000000[8];
+
+#endif

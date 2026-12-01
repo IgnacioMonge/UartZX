@@ -201,8 +201,10 @@ z88dk-z80asm (the state files are zero-initialised, so they can go in bss):
     INCLUDE "UartZX/src/next_vars.inc"
 ```
 
-C programs call the assembly entry points through their own thin wrappers;
-none are provided, because names and calling conventions differ per project.
+C programs using z88dk (`sccz80`, `sdcc_iy`, `sdcc_ix`) can include
+[the z88dk C bindings](bindings/z88dk/README.md) (`bindings/z88dk/uartzx.h`
+plus `uartzx_divmmc.asm` or `uartzx_next.asm`), or call the assembly entry
+points through custom wrappers when matching an existing codebase ABI.
 
 ### Minimal compatible selections
 

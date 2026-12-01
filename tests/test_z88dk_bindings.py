@@ -1,0 +1,308 @@
+"""End-to-end z88dk C binding tests compiled with zcc (sccz80 & zsdcc) and executed on Z80."""
+
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from harness import ORG, ROOT, Driver
+from test_divmmc import ZxUnoUart
+from test_next import NextUart
+
+BINDINGS = ROOT / "bindings" / "z88dk"
+SRC = ROOT / "src"
+
+DIVMMC_C = """
+#include <stdint.h>
+#include "uartzx.h"
+
+uint8_t rx_buf[264];
+const uint8_t tx_data[6] = { 0x00, 0x41, 0x7F, 0x80, 0xFF, 0x0D };
+
+int main(void) { return 0; }
+
+uint16_t test_divmmc_init_and_tx(void) {
+    uint16_t sent;
+
+    uartzx_init();
+    if (uartzx_read() != UARTZX_NO_BYTE) return 1;
+    if (uartzx_ready() != 0u) return 2;
+
+    if (uartzx_write(0x00u) != 0u) return 3;
+    if (uartzx_write(0xFFu) != 0u) return 4;
+    if (uartzx_write_string("AT\\r\\n") != 0u) return 5;
+
+    sent = uartzx_write_block(tx_data, sizeof(tx_data));
+    if (sent != sizeof(tx_data)) return 6;
+    if (uartzx_write_block(tx_data, 0u) != 0u) return 7;
+    if (uartzx_tx_failed() != 0u) return 8;
+    return 0u;
+}
+
+uint16_t test_divmmc_scalar_rx(uint8_t expected) __z88dk_fastcall {
+    if (uartzx_ready() == 0u) return 1;
+    if (uartzx_read() != (int16_t)expected) return 2;
+    return 0u;
+}
+
+uint16_t test_divmmc_block(void) {
+    uint16_t got;
+
+    rx_buf[0] = 0xAAu;
+    if (uartzx_read_block(rx_buf, 0u) != 0u) return 1;
+    if (rx_buf[0] != 0xAAu) return 2;
+
+    rx_buf[256] = 0x5Au;
+    got = uartzx_read_block(rx_buf, 300u);
+    if (got != 256u) return 3;
+    if (rx_buf[256] != 0x5Au) return 4;
+    return 0u;
+}
+
+uint16_t test_divmmc_raw_and_flush(void) {
+    if (uartzx_read_raw() != 0x11) return 1;
+    if (uartzx_flush() != 0u) return 2;
+    if (uartzx_read() != UARTZX_NO_BYTE) return 3;
+    return 0u;
+}
+
+uint16_t test_divmmc_try_and_busy(void) {
+    uint8_t r;
+
+    uartzx_init();
+    r = uartzx_try_write(0x41u);
+    if (r != UARTZX_TX_OK) return 1;
+    r = uartzx_try_write(0x42u);
+    if (r != UARTZX_TX_BUSY) return 2;
+    return 0u;
+}
+
+uint16_t test_divmmc_try_busy_rx(void) {
+    if (uartzx_try_write(0x43u) != UARTZX_TX_BUSY_RX) return 1;
+    if (uartzx_read() != 0x5Au) return 2;
+    if (uartzx_try_write(0x43u) != UARTZX_TX_BUSY) return 3;
+    return 0u;
+}
+
+uint16_t test_divmmc_tx_fail_latch(void) {
+    if (uartzx_write(0x55u) != 1u) return 1;
+    if (uartzx_tx_failed() == 0u) return 2;
+    if (uartzx_try_write(0x56u) != UARTZX_TX_FAILED) return 3;
+    if (uartzx_write_block(tx_data, sizeof(tx_data)) != 0u) return 4;
+    if (uartzx_write_string("NO") != 1u) return 5;
+    return 0u;
+}
+"""
+
+NEXT_C = """
+#include <stdint.h>
+#include "uartzx.h"
+
+uint8_t rx_buf[264];
+const uint8_t tx_data[8] = { 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80 };
+
+int main(void) { return 0; }
+
+uint16_t test_next_init_and_tx(void) {
+    uint16_t sent;
+
+    uartzx_init();
+    uartzx_set_baud(uartzx_baud_2000000);
+    if (uartzx_baud_khz_2000000[7] != 1929u) return 1;
+    if (uartzx_baud_khz_1152000[0] != 1167u) return 2;
+
+    uartzx_flow_enable();
+    uartzx_flow_disable();
+
+    if (uartzx_read() != UARTZX_NO_BYTE) return 3;
+    if (uartzx_ready() != 0u) return 4;
+
+    if (uartzx_write(0x00u) != 0u) return 5;
+    if (uartzx_write_string("AT\\r\\n") != 0u) return 6;
+    sent = uartzx_write_block(tx_data, sizeof(tx_data));
+    if (sent != sizeof(tx_data)) return 7;
+    if (uartzx_write_block(tx_data, 0u) != 0u) return 8;
+    if (uartzx_tx_idle() != 0u) return 9;
+    return 0u;
+}
+
+uint16_t test_next_rx(void) {
+    uint16_t got;
+
+    if (uartzx_ready() == 0u) return 1;
+    if (uartzx_read() != 0x00) return 2;
+    if (uartzx_read() != 0xFF) return 3;
+
+    rx_buf[0] = 0xAAu;
+    if (uartzx_read_block(rx_buf, 0u) != 0u) return 4;
+    if (uartzx_read_block_now(rx_buf, 0u) != 0u) return 5;
+    if (rx_buf[0] != 0xAAu) return 6;
+
+    rx_buf[256] = 0x5Au;
+    got = uartzx_read_block_now(rx_buf, 300u);
+    if (got != 256u) return 7;
+    if (rx_buf[256] != 0x5Au) return 8;
+
+    got = uartzx_read_block(rx_buf, 16u);
+    if (got != 2u) return 9;
+    if (rx_buf[0] != 0x33u || rx_buf[1] != 0x44u) return 10;
+    return 0u;
+}
+
+uint16_t test_next_errors_and_recovery(void) {
+    if (uartzx_read() != UARTZX_NO_BYTE) return 1;
+    if (uartzx_rx_errors() != UARTZX_ERR_FRAMING) return 2;
+    if (uartzx_ready() != 0u) return 3;
+    if (uartzx_read_raw() != 0x7Au) return 4;
+    if (uartzx_flush_budget(100u) != 1u) return 5;
+    if ((uartzx_rx_errors() & UARTZX_ERR_OVERFLOW) == 0u) return 6;
+    if (uartzx_flush() != 0u) return 7;
+    if (uartzx_rx_errors() != 0u) return 8;
+    return 0u;
+}
+
+uint16_t test_next_try_busy(void) {
+    if (uartzx_try_write(0x55u) != UARTZX_TX_BUSY) return 1;
+    if (uartzx_tx_failed() != 0u) return 2;
+    return 0u;
+}
+
+uint16_t test_next_partial_block_and_fail(void) {
+    uint16_t sent = uartzx_write_block(tx_data, sizeof(tx_data));
+    if (sent != 2u) return 1;
+    if (uartzx_tx_failed() == 0u) return 2;
+    if (uartzx_try_write(0x66u) != UARTZX_TX_FAILED) return 3;
+    if (uartzx_write(0x77u) != 1u) return 4;
+    return 0u;
+}
+
+uint16_t test_next_reset_and_idle(void) {
+    uartzx_esp_reset_assert();
+    uartzx_esp_reset_release();
+    uartzx_esp_reset();
+    return uartzx_tx_idle();
+}
+"""
+
+
+def compile_c_driver(target, clib, c_source, asm_file):
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "app.c").write_text(c_source)
+        cmd = [
+            "zcc", f"+{target}", "-vn", f"-clib={clib}", "-startup=31",
+            f"-pragma-define:CRT_ORG_CODE={ORG:#x}", "-m",
+            f"-I{BINDINGS.as_posix()}",
+            f"-Ca-I{SRC.as_posix()}",
+            f"-Ca-I{BINDINGS.as_posix()}",
+            "app.c", asm_file.as_posix(), "-o", "app",
+        ]
+        done = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True)
+        if done.returncode or done.stdout or done.stderr:
+            raise AssertionError(f"{' '.join(cmd)}:\n{done.stdout}{done.stderr}")
+        code = (tmp / "app_CODE.bin").read_bytes()
+        symbols = {
+            name: int(value, 16)
+            for name, value in re.findall(
+                r"^(\w+)\s+= \$([0-9A-F]+) ;", (tmp / "app.map").read_text(), re.M
+            )
+        }
+        return {ORG: code}, symbols
+
+
+class Z88dkBindings(unittest.TestCase):
+    def test_divmmc_c_bindings_across_compilers(self):
+        asm = BINDINGS / "uartzx_divmmc.asm"
+        for clib in ("new", "sdcc_iy", "sdcc_ix"):
+            with self.subTest(clib=clib):
+                linked = compile_c_driver("zx", clib, DIVMMC_C, asm)
+                uart = ZxUnoUart()
+                d = Driver((), uart, linked=linked)
+                uart.feed(b"\xDE")  # stale byte discarded by uartzx_init
+                d.call("_test_divmmc_init_and_tx")
+                self.assertEqual(d.m.hl, 0)
+                self.assertEqual(
+                    bytes(uart.sent),
+                    b"\x00\xFFAT\r\n\x00\x41\x7F\x80\xFF\x0D",
+                )
+
+                uart.feed(b"\x00\xFF" + bytes(range(256)) + b"\x11\x22\x33")
+                d.elapsed += 400
+                d.call("_test_divmmc_scalar_rx", l=0x00)
+                self.assertEqual(d.m.hl, 0)
+                d.elapsed += 400
+                d.call("_test_divmmc_scalar_rx", l=0xFF)
+                self.assertEqual(d.m.hl, 0)
+                d.elapsed += 400
+                d.call("_test_divmmc_block")
+                self.assertEqual(d.m.hl, 0)
+                d.elapsed += 400
+                d.call("_test_divmmc_raw_and_flush")
+                self.assertEqual(d.m.hl, 0)
+                rx_addr = linked[1]["_rx_buf"]
+                self.assertEqual(
+                    bytes(d.m.memory[rx_addr : rx_addr + 256]), bytes(range(256))
+                )
+                self.assertEqual(uart.errors, [])
+
+                uart = ZxUnoUart()
+                d = Driver((), uart, linked=linked)
+                d.call("_test_divmmc_try_and_busy")
+                self.assertEqual(d.m.hl, 0)
+                uart.feed(b"\x5A")
+                uart.busy_until = d.clock() + 1000
+                d.call("_test_divmmc_try_busy_rx")
+                self.assertEqual(d.m.hl, 0)
+                d.elapsed += 400
+                uart.busy_until = d.clock() + 100_000
+                d.call("_test_divmmc_tx_fail_latch")
+                self.assertEqual(d.m.hl, 0)
+                self.assertEqual(uart.errors, [])
+
+    def test_next_c_bindings_across_compilers(self):
+        asm = BINDINGS / "uartzx_next.asm"
+        for clib in ("new", "sdcc_iy"):
+            with self.subTest(clib=clib):
+                linked = compile_c_driver("zxn", clib, NEXT_C, asm)
+                uart = NextUart()
+                uart.timing = 7
+                d = Driver((), uart, linked=linked)
+                uart.feed(b"stale")
+                d.call("_test_next_init_and_tx")
+                self.assertEqual(d.m.hl, 0)
+                uart.feed(b"\x00\xFF" + bytes(range(256)) + b"\x33\x44")
+                d.call("_test_next_rx")
+                self.assertEqual(d.m.hl, 0)
+                self.assertEqual(uart.divisors[0], 14)
+                self.assertEqual(
+                    bytes(uart.sent),
+                    b"\x00AT\r\n\x10\x20\x30\x40\x50\x60\x70\x80",
+                )
+                self.assertEqual(uart.frame, [0x98, 0x18, 0x38, 0x18])
+                self.assertEqual(uart.errors, [])
+
+                uart.feed([None, 0x7A])
+                d.call("_test_next_errors_and_recovery")
+                self.assertEqual(d.m.hl, 0)
+                self.assertEqual(d.byte("uart_rx_errors"), 0)
+
+                uart.tx_stuck = True
+                d.call("_test_next_try_busy")
+                self.assertEqual(d.m.hl, 0)
+                uart.tx_stuck = False
+                uart.stick_at = len(uart.sent) + 2
+                d.call("_test_next_partial_block_and_fail")
+                self.assertEqual(d.m.hl, 0)
+
+                d.call("uart_init")
+                d.elapsed += 100_000
+                d.m.iff1 = d.m.iff2 = True
+                d.call("_test_next_reset_and_idle")
+                self.assertEqual(d.m.hl, 1)
+                self.assertEqual([v for _, v in uart.reset], [0x80, 0x00, 0x80, 0x00])
+                self.assertEqual(uart.errors, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
