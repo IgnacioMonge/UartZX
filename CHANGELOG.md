@@ -7,8 +7,16 @@ from its first release.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-02
+
 ### Added
 
+- GitHub Actions CI workflow (`.github/workflows/ci.yml`) running the full
+  unit-test suite (`z88dk/z88dk:20261130` + `sjasmplus v1.23.1` + `z80==1.2.0`),
+  `git diff --check`, and automated documentation verification
+  (`tools/check_docs.py`).
+- Streamlined landing documentation with verified 4-language parity
+  (`README.md`, `README.es.md`, `README.fr.md`, `README.de.md`).
 - Optional Next Hardware IM2 UART0 RX ring ISR (`src/next_im2_ring.inc`, `93 B`,
   `0 B` extra RAM) with Early-RETI (`di; call uart_im2_early_reti` before
   draining, exit `ei; ret`), eliminating the `im2_peripheral.vhd` rising-edge
@@ -293,3 +301,6 @@ from its first release.
   including latch writes during input mode and direction changes by music.
   Regressions cover these cases, Next recovery under drip input, and RX
   service during stalled TX using the immediate write primitive.
+
+[Unreleased]: https://github.com/IgnacioMonge/UartZX/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/IgnacioMonge/UartZX/releases/tag/v1.0.0

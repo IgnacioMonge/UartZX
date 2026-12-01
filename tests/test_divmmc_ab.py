@@ -1,6 +1,7 @@
 """Boot the actual 48K image against the Classic UART model and the real host protocol."""
 
 import json
+import select
 import socket
 import sys
 import tempfile
@@ -27,10 +28,8 @@ class TransparentEsp(ZxUnoUart):
 
     def inp(self, port):
         if self.raw and not self.queue and self.waiting is None:
-            try:
+            if select.select([self.stream], [], [], 0)[0]:
                 self.feed(self.stream.recv(16384))
-            except BlockingIOError:
-                pass
         return super().inp(port)
 
     def out(self, port, value):
@@ -80,7 +79,7 @@ class ClassicAB(unittest.TestCase):
         with peer, esp, ThreadPoolExecutor(max_workers=1) as pool:
             result = {"phases": []}
             host = pool.submit(ab.exchange, peer, token, result)
-            esp.setblocking(False)
+            esp.settimeout(5.0)
             uart = TransparentEsp(esp)
             cpu = Driver((), uart, linked=({0x4000: ram}, {}))
             cpu.m.pc, cpu.m.sp = pc, sp + 2

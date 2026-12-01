@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+      - "release/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs-and-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check Markdown links, anchors, and README parity
+        run: python3 -B tools/check_docs.py
+
+      - name: Check Git whitespace hygiene
+        run: |
+          git diff --check
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --check "origin/${{ github.base_ref }}...HEAD"
+          elif git rev-parse -q --verify HEAD~1 >/dev/null 2>&1; then
+            git diff --check HEAD~1..HEAD
+          fi
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    container:
+      image: z88dk/z88dk:20261130
+    steps:
+      - name: Install build, Git, and Python dependencies
+        run: |
+          apk add --no-cache python3 python3-dev py3-pip curl tar xz git
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build and install pinned sjasmplus v1.23.1
+        run: |
+          curl -fsSL -o /tmp/sjasmplus-src.tar.xz \
+            https://github.com/z00m128/sjasmplus/releases/download/v1.23.1/sjasmplus-1.23.1-src.tar.xz
+          mkdir -p /tmp/sjasmplus-src
+          tar -xf /tmp/sjasmplus-src.tar.xz -C /tmp/sjasmplus-src --strip-components=1
+          make -C /tmp/sjasmplus-src -j"$(nproc)" PREFIX=/usr/local install
+          rm -rf /tmp/sjasmplus-src.tar.xz /tmp/sjasmplus-src
+
+      - name: Install Python z80==1.2.0 in venv
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install --no-cache-dir z80==1.2.0
+
+      - name: Show toolchain versions
+        run: |
+          sjasmplus --version
+          z88dk-z80asm --help | head -n 1
+          zcc -v || true
+          /tmp/venv/bin/python --version
+
+      - name: Run unit test suite
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          /tmp/venv/bin/python -B -m unittest discover -s tests -v
