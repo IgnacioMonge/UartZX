@@ -1,0 +1,23 @@
+{
+  "valid": true,
+  "phases": [
+    {
+      "phase": "A",
+      "frames": 95,
+      "rx_during_tx": 0,
+      "tx_first_mismatch": null,
+      "rx_check": 65535
+    },
+    {
+      "phase": "B",
+      "frames": 48,
+      "rx_during_tx": 8192,
+      "tx_first_mismatch": null,
+      "rx_check": 65535
+    }
+  ],
+  "bytes_per_direction_per_phase": 8192,
+  "token": "846ccf7f56b98dd5",
+  "image_sha256": "5ea95c0d026df6abac7831c342914df33f2550ee49708c593a3ad3bdfc019d01",
+  "time_reduction_percent": 49.47
+}

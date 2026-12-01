@@ -12,15 +12,15 @@ from test_next import FRAMING, NextUart
 from ay_model import AyUart
 
 BSS = 0xC000
-CORE = {"divmmc": 77, "next": 188, "ay": 332}
-COMPLETE = {"divmmc": 156, "next": 333, "ay": 435}
-ALL = {"divmmc": 180, "next": 653, "ay": 809}
+CORE = {"divmmc": 77, "next": 204, "ay": 332}
+COMPLETE = {"divmmc": 156, "next": 349, "ay": 435}
+ALL = {"divmmc": 203, "next": 698, "ay": 809}
 STATE = {"divmmc": 1, "next": 2, "ay": 3}
 LEAVES = {
-    "divmmc": {"ready": 12, "flush": 12, "read_block": 55},
+    "divmmc": {"ready": 12, "flush": 12, "read_block": 55, "try_write_fast": 23},
     "next": {"ready": 19, "flush": 51, "read_block": 44, "reset": 23,
              "esp_reset": 31, "baud_9600": 16, "try_write": 32, "flush_budget": 51,
-             "tx_idle": 20, "baud_khz": 32, "flow": 32},
+             "tx_idle": 20, "baud_khz": 32, "flow": 32, "read_block_now": 29},
     "ay": {"ready": 11, "flush": 38, "read_block": 11},
 }
 
@@ -64,8 +64,8 @@ class Modularity(unittest.TestCase):
             blocks, symbols = linked
             self.assertEqual(len(blocks[ORG]), code + 10)  # caller costs 10 bytes
             self.assertEqual(len(blocks[BSS]), STATE[backend])
-            for label in ("uart_ready", "uart_flush", "uart_read_block",
-                          "uart_try_write", "uart_flush_budget", "uart_tx_idle",
+            for label in ("uart_ready", "uart_flush", "uart_read_block", "uart_try_write_fast",
+                          "uart_read_block_now", "uart_try_write", "uart_flush_budget", "uart_tx_idle",
                           "uart_flow_enable", "uart_flow_disable",
                           "uart_esp_reset", "uart_init_keep_mixer",
                           "uart_write_string", "uart_write_block"):
@@ -75,7 +75,7 @@ class Modularity(unittest.TestCase):
 
     def test_next_flow_selection_example(self):
         parts = ((ROOT / "examples" / "next_flow_uart.inc").as_posix(),)
-        self.check_configuration("next", parts, 371)
+        self.check_configuration("next", parts, 387)
 
     def test_minimal_and_complete_assemble_and_link(self):
         for backend in CORE:
@@ -97,9 +97,10 @@ class Modularity(unittest.TestCase):
                     self.assertEqual((d.carry, d.m.a, d.m.de, d.m.hl),
                                      (True, ord("Q"), 0x2222, 0x3333))
                     self.assertEqual((d.m.ix, d.m.iy, d.m.sp), (0x1234, 0x5678, 0xFF02))
+                    self.assertNotIn("uart_try_write_fast", d.symbols)
                     if mode:
                         for label in ("uart_ready", "uart_flush", "uart_read_block",
-                                      "uart_try_write", "uart_flush_budget",
+                                      "uart_read_block_now", "uart_try_write", "uart_flush_budget",
                                       "uart_flow_enable", "uart_flow_disable",
                                       "uart_esp_reset", "uart_init_keep_mixer"):
                             self.assertNotIn(label, d.symbols)

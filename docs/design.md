@@ -184,7 +184,7 @@ Read from the Next core (`cores/zxnext/src/serial/uart.vhd`, `ports.txt`,
 | 230400 derived by halving 115200 | NetChessZX | Dropped | Same values as the table |
 | Divisor stored as ready-made port bytes | SpecTalkZX | Dropped | Only pays off with a single rate |
 | Timing index masked with `and 7` | NetManZX, SpecTalkZX, BitStream | Taken | The field is three bits, the rest reserved zero |
-| DI/EI around the NextReg select and read | BridgeZXadv, NetChessZX, NetManZX | Replaced | `uart_set_baud` reads the selection back and retries, so it never forces interrupts on |
+| DI/EI around the NextReg select and read | BridgeZXadv, NetChessZX, NetManZX | Replaced | `uart_set_baud` verifies the selection and retries. After 256 rejected samples it masks interrupts for one select/read pair and restores the incoming interrupt state |
 | Drain inside init | BridgeZXadv, SpecTalkZX | Dropped | The frame reset empties the FIFOs |
 | Flush | BridgeZXadv (to first empty poll), SpecTalkZX (512 reads; or to empty, 1024 at most) | Taken as a quiet-window flush | At 28 MHz the FIFO looks empty after every byte; a count can end with bytes left when the FIFO was full |
 | Flush that gives up says so | none | Added | The first sample beyond `UART_FLUSH_MAX` with a byte or a new RX error returns CF=1. The driver retains the observed error bits, sets `UART_RX_OVERFLOW` and keeps reads gated until recovery |
@@ -207,10 +207,10 @@ a Next adds at 28 MHz.
 |---|---|---|---|---|
 | Read, nothing pending | 62 (40 raw) | 117 | 80 | 99 |
 | Read, byte returned | 96 (74 raw) | not counted | not counted | not counted |
-| Size | 335 bytes | 360 bytes | 239 bytes | 267 bytes |
+| Size | 351 bytes | 360 bytes | 239 bytes | 267 bytes |
 
-- The 335 bytes include the 115200 table, interrupt-state-preserving reset
-  controls and two state bytes; the duplex core alone is 190 bytes including
+- The 351 bytes include the 115200 table, interrupt-state-preserving reset
+  controls and two state bytes; the duplex core alone is 206 bytes including
   state. The pre-modularity total was 331 bytes.
   Each further rate adds 16. The 360 of BridgeZXadv include three tables.
 - Nearest divisors still miss the rate. The worst case of each table:

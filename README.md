@@ -9,7 +9,7 @@ backends, the same entry points on all of them.
 | Backend | Hardware | Minimal code | Compatible full code | State |
 |---|---|---:|---:|---:|
 | divMMC / ZX-Uno | ZX-Uno compatible UART (`#FC3B`/`#FD3B`): divTIESUS, ZX-Uno. Fixed 115200 baud | 77 B | 156 B | 1 B |
-| Next | Internal UART (`#133B`..`#163B`), initially 115200 baud | 188 B | 333 B | 2 B |
+| Next | Internal UART (`#133B`..`#163B`), initially 115200 baud | 204 B | 349 B | 2 B |
 | AY | Serial on AY-3-8912 port A, 9600 baud | 332 B | 435 B | 3 B |
 
 Minimal means `src/<backend>_core.inc`; full means the existing
@@ -56,6 +56,8 @@ using a backend: they are not identical. In particular:
   pulses the reset line of the ESP, which also resets the expansion bus.
   Optional `next_reset.inc` offers assert/release without HALT or boot waits,
   preserving the interrupt enable state for application-owned waits.
+  Optional `next_read_block_now.inc` drains up to the supplied capacity and
+  returns on the first empty FIFO sample, including after a partial read.
   Optional `next_flush_budget.inc` bounds recovery by a total status-sample
   budget; `next_try_write.inc` attempts TX once so the application can service
   RX even while TX stays full. Neither changes the compatible full include.
@@ -66,7 +68,7 @@ using a backend: they are not identical. In particular:
   initialization still turns flow off.
   The [duplex flow selection](examples/next_flow_uart.inc) combines these
   optional controls with the core, recovery, TX idle and 2 Mbaud metadata/table:
-  371 code/read-only bytes plus the two separately allocated state bytes.
+  387 code/read-only bytes plus the two separately allocated state bytes.
   `uart_write_block` reads no input while it sends. With flow disabled, at the
   same rate both ways with both FIFOs initially empty, a send longer than 575 bytes can
   overflow the RX FIFO at 115200 baud, and a shorter one at faster rates
@@ -236,7 +238,13 @@ The complete [Classic example](examples/classic_uart.inc) uses the application's
 failure handler directly: **88 B code including initialization**, the existing
 shared state byte, **zero internal TX stack and 143 T-states per ready send**.
 
-Do not combine a full backend include with its core or leaves. Optional leaves
+For interleaved RX/TX, add `divmmc_try_write_fast.inc` to the selected divMMC
+driver. `uart_try_write_fast` takes the byte in L. Carry clear means accepted.
+On carry set, a zero `uart_tx_failed` means busy: keep the byte, service RX
+when there is buffer space, and retry within the application's deadline.
+A nonzero latch reports a previous failure. See the [bounded duplex example](examples/divmmc_duplex.inc).
+
+Do not combine a full backend include with code it already includes. Optional leaves
 normally follow the core. The full AY include places `ay_init_keep_mixer.inc`
 before `ay_core.inc`.
 
@@ -250,9 +258,11 @@ Constants emit no bytes. The linker does not prune functions inside a selected o
 |---|---:|---:|---:|
 | `divmmc_write.inc` / compatible A-input `uart_write` | 12 B | — | — |
 | `divmmc_tx_fail.inc` / default first-failure destination | 7 B | — | — |
+| `divmmc_try_write_fast.inc` / one L-input TX attempt | 23 B | — | — |
 | `<backend>_ready.inc` / `uart_ready` | 12 B | 19 B | 11 B |
 | `<backend>_flush.inc` / `uart_flush` | 12 B | 51 B | 38 B |
 | `<backend>_read_block.inc` / `uart_read_block` | 55 B | 44 B | 11 B |
+| `next_read_block_now.inc` / `uart_read_block_now` | — | 29 B | — |
 | `send_string.inc` / `uart_write_string` | 10 B | 10 B | 10 B |
 | `send_block.inc` / `uart_write_block` | 14 B | 14 B | 14 B |
 | `send.inc` / both send helpers | 24 B | 24 B | 24 B |
@@ -275,10 +285,10 @@ TX failure byte are required by the duplex core, not by optional helpers.
 
 | Configuration | divMMC code + state | Next code + state | AY code + state |
 |---|---:|---:|---:|
-| Minimal compatible duplex core | 77 + 1 B | 188 + 2 B | 332 + 3 B |
-| Compatible full include | 156 + 1 B | 333 + 2 B | 435 + 3 B |
-| Optional duplex flow selection | — | 371 + 2 B | — |
-| Full + both send helpers + all applicable optional leaves/tables/speed | 180 + 1 B | 653 + 2 B | 809 + 3 B |
+| Minimal compatible duplex core | 77 + 1 B | 204 + 2 B | 332 + 3 B |
+| Compatible full include | 156 + 1 B | 349 + 2 B | 435 + 3 B |
+| Optional duplex flow selection | — | 387 + 2 B | — |
+| Full + both send helpers + all applicable optional leaves/tables/speed | 203 + 1 B | 698 + 2 B | 809 + 3 B |
 
 AY initialization takes 181 T-states with `uart_init` and 193 with
 `uart_init_keep_mixer`. On an empty, error-free Next FIFO, `uart_flush`
@@ -324,6 +334,8 @@ limits of these measurements.
 
 ## Tests
 
+The [one-launch divTIESUS comparison](docs/divmmc-ab.md) measures separate and
+interleaved RX/TX on a 3.5 MHz Spectrum and checks both byte streams.
 For an unattended Next hardware run, see [the telemetry probe](docs/next-probe.md).
 It builds a standalone NEX and collects run-matched RX/TX results over TCP.
 Its `--soak` build runs sustained duplex traffic at both rates, recording

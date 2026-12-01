@@ -147,9 +147,18 @@ class Classic(unittest.TestCase):
                 assert len(linked[0][0xC000]) == 6  # all external, not new driver state
                 cls.images[compatible] = linked
 
-    def driver(self, compatible=False, **device_options):
+            # Exercise the optional entry and example with Classic's external failure handler.
+            parts = [EXAMPLE, "divmmc_try_write_fast.inc", ROOT / "examples/divmmc_duplex.inc"]
+            lines = [f'    include "{source(part)}"' for part in parts]
+            path = tmp / "duplex.inc"
+            path.write_text("\n".join([*lines, EFFECTS, STORAGE]))
+            image = sjasmplus(tmp, "duplex_sj", [path.as_posix()])
+            assert image == z80asm(tmp, "duplex_z80", [path.as_posix()])
+            cls.duplex_image = ({ORG: image}, symbols((tmp / "duplex_sj.sym").read_text()))
+
+    def driver(self, compatible=False, *, duplex=False, **device_options):
         uart = ClassicUart(**device_options)
-        d = Driver((), uart, linked=self.images[compatible])
+        d = Driver((), uart, linked=self.duplex_image if duplex else self.images[compatible])
         uart.stack = lambda: d.m.sp
         d.state_reads = d.failures = 0
 
@@ -231,6 +240,80 @@ class Classic(unittest.TestCase):
                             self.assertEqual(d.state_reads - reads, 1)
                             self.assertEqual((d.byte("_uart_tx_failed"), d.byte("_status_bar_dirty")), (state, 0))
                     self.assertEqual(uart.errors, [])
+
+    def test_try_write_fast_samples_once_and_preserves_pending_rx(self):
+        for iff in (False, True):
+            with self.subTest(iff=iff):
+                d, uart = self.driver(duplex=True, busy=1)
+                uart.feed(b"Q")
+                for busy, cycles in ((True, 102), (False, 137)):
+                    previous_io, previous_status = d.io, uart.status_reads
+                    took = self.invoke(d, "uart_try_write_fast", byte=0x80, iff=iff)
+                    self.assertEqual((took, d.carry, d.m.de), (cycles, busy, 0x22E7))
+                    self.assertEqual(uart.status_reads - previous_status, 1)
+                    self.assertEqual(d.io - previous_io, 2 if busy else 4)
+                    self.assertEqual((uart.sent, uart.data_reads), (b"" if busy else bytes([0x80]), 0))
+                    self.assertEqual(d.byte("_uart_tx_failed"), 0)
+                self.assertEqual((uart.status_reads, d.state_reads, d.failures), (2, 2, 0))
+                d.call("uart_read")
+                self.assertEqual((d.carry, d.m.a, uart.errors), (True, ord("Q"), []))
+
+    def test_try_write_fast_rejects_latched_states_without_io(self):
+        for state in (1, 2, 0xFF):
+            d, uart = self.driver(duplex=True)
+            d.m.memory[d.symbols["_uart_tx_failed"]] = state
+            took = self.invoke(d, "uart_try_write_fast", byte=0, flags=0)
+            self.assertEqual((took, d.carry, d.m.de, d.io), (32, True, 0x22E7, 0))
+            self.assertEqual((d.byte("_uart_tx_failed"), d.state_reads, d.failures), (state, 1, 0))
+
+    def test_duplex_full_length_streams(self):
+        d, uart = self.driver(duplex=True)
+        tx, rx = 0xC100, 0xC300
+        outgoing = bytes((7 * i) & 255 for i in range(255))
+        incoming = bytes((3 * i + 1) & 255 for i in range(255))
+        d.m.set_memory_block(tx, outgoing)
+        d.m.memory[rx - 1] = d.m.memory[rx + 255] = 0xA5
+        uart.feed(incoming)
+        d.m.iff1 = d.m.iff2 = True
+        d.call("divmmc_duplex_send", hl=tx, b=255, de=rx, c=255)
+        self.assertEqual((d.carry, d.m.hl, d.m.b, uart.sent), (False, tx + 255, 0, outgoing))
+        self.assertEqual((d.m.de, d.m.c, bytes(d.m.memory[rx:rx + 255])), (rx + 255, 0, incoming))
+        self.assertEqual((d.m.memory[rx - 1], d.m.memory[rx + 255]), (0xA5, 0xA5))
+        self.assertEqual((d.m.sp, d.m.iff1, d.m.iff2, uart.errors), (STACK + 2, True, True, []))
+
+    def test_duplex_stall_preserves_unsent_suffix_and_rx_capacity(self):
+        d, uart = self.driver(duplex=True, block_at=2)
+        tx, rx = 0xC100, 0xC200
+        data = bytes([0, 0x80, 0xFF, 0x42])
+        d.m.set_memory_block(tx, data)
+        d.m.set_memory_block(rx - 1, b"<...>")
+        uart.feed(b"WXYZ")
+        d.call("divmmc_duplex_send", hl=tx, b=len(data), de=rx, c=3)
+        self.assertEqual((d.carry, uart.sent, d.m.hl, d.m.b), (True, data[:2], tx + 2, 2))
+        self.assertEqual((d.m.de, d.m.c, bytes(d.m.memory[rx-1:rx+4])), (rx + 3, 0, b"<WXY>"))
+        self.assertEqual((d.byte("_uart_tx_failed"), d.failures, d.m.sp), (0, 0, STACK + 2))
+
+        uart.block_at = None
+        d.call("divmmc_duplex_send")  # reuse the returned pointers/counts, with RX full
+        self.assertEqual((d.carry, uart.sent, d.m.hl, d.m.b), (False, data, tx + len(data), 0))
+        self.assertEqual((d.m.de, d.m.c, uart.data_reads, d.m.memory[rx+3]), (rx + 3, 0, 3, ord(">")))
+        d.call("uart_read")
+        self.assertEqual((d.carry, d.m.a, uart.errors), (True, ord("Z"), []))
+
+    def test_duplex_budget_empty_tx_and_latched_failure(self):
+        d, uart = self.driver(duplex=True, block_at=0)
+        tx, rx = 0xC100, 0xC200
+        uart.feed(b"X")
+        for count, state, carry in ((0, 0, False), (1, 2, True)):
+            d.m.memory[d.symbols["_uart_tx_failed"]] = state
+            d.call("divmmc_duplex_send", hl=tx, b=count, de=rx, c=1)
+            self.assertEqual((d.carry, d.m.hl, d.m.b, d.m.de, d.m.c), (carry, tx, count, rx, 1))
+            self.assertEqual((d.io, d.byte("_uart_tx_failed")), (0, state))
+        d.m.memory[d.symbols["_uart_tx_failed"]] = 0
+        d.call("divmmc_duplex_send", hl=tx, b=1, de=rx, c=0)
+        self.assertEqual((d.carry, d.m.hl, d.m.b, d.m.de, d.m.c), (True, tx, 1, rx, 0))
+        self.assertEqual((uart.status_reads, uart.data_reads, uart.sent), (16, 0, b""))
+        self.assertEqual((d.byte("_uart_tx_failed"), d.failures, uart.errors), (0, 0, []))
 
     def test_preexisting_states_reject_without_io_or_effects(self):
         for compatible in (False, True):

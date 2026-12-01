@@ -11,7 +11,7 @@ from harness import sjasmplus, source, z80asm
 
 # backend: includes in layout order.
 BACKENDS = {
-    "divmmc": ("divmmc.inc", "send.inc", "divmmc_vars.inc"),
+    "divmmc": ("divmmc.inc", "divmmc_try_write_fast.inc", "send.inc", "divmmc_vars.inc"),
     "next": (
         "next.inc",
         "next_baud_9600.inc",
@@ -19,6 +19,7 @@ BACKENDS = {
         "next_baud_230400.inc",
         "next_baud_1152000.inc",
         "next_baud_2000000.inc",
+        "next_read_block_now.inc",
         "next_write_block.inc",
         "next_try_write.inc",
         "next_flush_budget.inc",

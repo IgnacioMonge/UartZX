@@ -53,6 +53,7 @@ SPEC = {
     "divmmc": {
         "uart_init": ("de", "hl"), "uart_read": ("A?", "de", "hl"), "uart_read_raw": ("A?", "de", "hl"),
         "uart_ready": ("de", "hl"), "uart_write_fast": ("e", "hl"), "uart_write": ALL,
+        "uart_try_write_fast": ("de", "hl"),
         "uart_flush": ("hl",), "uart_read_block": ("hl", "d"), "uart_write_string": ("hl", "bc", "de"),
         "uart_write_block": ("hl", "bc", "de"),
     },
@@ -60,6 +61,7 @@ SPEC = {
         "uart_init": (), "uart_set_baud": (), "uart_read": ("A?", "de", "hl"),
         "uart_read_raw": ("A?", "de", "hl"), "uart_ready": ("de", "hl"), "uart_write": ALL,
         "uart_flush": ("hl",), "uart_flush_budget": ("hl",), "uart_read_block": ("hl", "d"),
+        "uart_read_block_now": ("hl", "d", "e"),
         "uart_esp_reset_assert": ("e", "hl"), "uart_esp_reset_release": ("e", "hl"),
         "uart_flow_enable": ("hl",), "uart_flow_disable": ("hl",), "uart_try_write": ALL,
         "uart_tx_idle": ("de", "hl"), "uart_write_block_fast": ("hl", "bc"),
@@ -325,7 +327,12 @@ def compare(base, backend, cases, seed, delay):
             device = DEVICES[backend]()
             if timed:
                 device.bit = 26 * (delay or 11) + 84
-            drivers.append((Quiet([(src / part).as_posix() for part in PARTS[backend]], device), device))
+            parts = [src / part for part in PARTS[backend]]
+            # These optional entries may be missing in the baseline revision.
+            optional = {"divmmc": "divmmc_try_write_fast.inc", "next": "next_read_block_now.inc"}.get(backend)
+            if optional and (src / optional).is_file():
+                parts.append(src / optional)
+            drivers.append((Quiet(parts, device), device))
     routines = [r for r in SPEC[backend] if all(r in d.symbols for d, _ in drivers)]
     missing = [r for r in SPEC[backend] if r not in routines]
     weights = [WEIGHT.get(r, 1) for r in routines]
@@ -337,7 +344,7 @@ def compare(base, backend, cases, seed, delay):
                 "hl": rng.getrandbits(16), "ix": rng.getrandbits(16), "iy": rng.getrandbits(16),
                 "f": rng.getrandbits(8), "iff": rng.random() < 0.5}
         memory = bytes(rng.getrandbits(8) or 1 for _ in range(600))
-        if routine == "uart_read_block":
+        if routine in ("uart_read_block", "uart_read_block_now"):
             regs["hl"] = BUFFER
         if routine in ("uart_write_string", "uart_write_block", "uart_write_block_fast"):
             regs["hl"] = BUFFER

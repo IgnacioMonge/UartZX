@@ -18,7 +18,7 @@ BAUDS = (9600, 57600, 230400, 1152000, 2000000)
 PARTS = (
     ("next.inc",)
     + tuple(f"next_baud_{baud}.inc" for baud in BAUDS)
-    + ("next_write_block.inc", "next_flush_budget.inc", "next_try_write.inc",
+    + ("next_read_block_now.inc", "next_write_block.inc", "next_flush_budget.inc", "next_try_write.inc",
        "next_tx_idle.inc", "next_baud_khz.inc", "next_flow.inc",
        "send.inc", "next_vars.inc")
 )
@@ -102,6 +102,8 @@ class NextUart:
         if port == 0x243B:
             return self.nextreg
         if port == 0x253B:
+            if self.nextreg == 0x07:
+                return 0x33  # 28 MHz requested and active
             return self.timing if self.nextreg == 0x11 else 0xA5
         return 0xFF
 
@@ -150,7 +152,7 @@ class NoUart:
 
 
 class FlushStatusUart(NextUart):
-    """Inject new RX status events at deterministic purge sample numbers."""
+    """Inject RX events on selected status reads."""
 
     def __init__(self, status_at):
         super().__init__()
@@ -351,6 +353,33 @@ class Next(unittest.TestCase):
         d.call("uart_set_baud", hl=d.symbols["uart_baud_115200"])
         self.assertEqual(self.uart.divisor, 234)
         Driver(PARTS, NoUart()).call("uart_init")  # bounded without NextRegs
+
+    def test_set_baud_when_interrupts_exhaust_the_retries(self):
+        d = self.d
+        self.uart.timing = 7  # HDMI: divisor 234
+        # IM1: PUSH AF/BC, select NextReg 7, POP BC/AF, EI, RET.
+        d.m.set_memory_block(
+            0x0038, bytes.fromhex("F5 C5 01 3B 24 3E 07 ED 79 C1 F1 FB C9")
+        )
+        d.FRAME = 179
+        # Both phases exhaust the retries. Phase 44 also hits an unprotected final read.
+        for phase in (26, 44):
+            with self.subTest(phase=phase):
+                d.elapsed = d.FRAME - phase
+                d.frames = 0
+                d.m.iff1 = d.m.iff2 = True
+                d.call("uart_set_baud", hl=d.symbols["uart_baud_115200"])
+                self.assertGreaterEqual(d.frames, 256)
+                self.assertEqual(self.uart.divisor, self.table(115200)[7])
+                self.assertTrue(d.m.iff1 and d.m.iff2)
+
+    def test_set_baud_last_read_preserves_disabled_interrupts(self):
+        self.uart.timing = 7
+        self.uart.steal = 256  # force all readbacks to disagree even with IFF clear
+        self.d.m.iff1 = self.d.m.iff2 = False
+        self.d.call("uart_set_baud", hl=self.d.symbols["uart_baud_9600"])
+        self.assertEqual(self.uart.divisor, self.table(9600)[7])
+        self.assertEqual((self.d.m.iff1, self.d.m.iff2), (False, False))
 
     def test_read(self):
         d = self.d
@@ -695,6 +724,49 @@ class Next(unittest.TestCase):
         d.call("uart_read_block", hl=BUFFER, b=64)
         self.assertEqual((d.carry, d.m.hl), (False, BUFFER + 44))
         self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 44]), data[256:])
+
+    def test_read_block_now_returns_on_the_first_empty_sample(self):
+        d = self.d
+        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=0), 66)
+        self.assertEqual((d.carry, d.m.hl, d.m.d, d.io), (False, BUFFER, 0, 1))
+
+        self.uart.feed(b"AB", spacing=BYTE)
+        d.io = 0
+        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=2), 137)
+        self.assertEqual((d.carry, d.m.hl, d.m.d, d.io), (False, BUFFER + 1, 1, 3))
+        d.elapsed += BYTE  # the second byte arrives between calls
+        d.call("uart_read_block_now", hl=d.m.hl, b=d.m.d)
+        self.assertEqual((d.carry, d.m.hl, d.m.d), (True, BUFFER + 2, 0))
+        self.assertEqual(bytes(d.m.memory[BUFFER:BUFFER + 2]), b"AB")
+
+    def test_read_block_now_respects_capacity(self):
+        d = self.d
+        data = bytes(range(256)) + b"Z"
+        self.uart.feed(data)
+        d.m.memory[BUFFER + 256] = 0xA5
+        d.m.iff1 = d.m.iff2 = True
+        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=0, e=0x5A), 18221)
+        self.assertEqual((d.carry, d.m.hl, d.m.d, d.m.e), (True, BUFFER + 256, 0, 0x5A))
+        self.assertEqual(bytes(d.m.memory[BUFFER:BUFFER + 257]), data[:256] + bytes([0xA5]))
+        self.assertEqual((d.io, d.m.iff1, d.m.iff2), (512, True, True))
+        d.call("uart_read")
+        self.assertEqual((d.carry, d.m.a), (True, ord("Z")))
+
+    def test_read_block_now_latches_errors_before_consuming(self):
+        for error in (OVERFLOW, FRAMING, OVERFLOW | FRAMING):
+            for ready in (0, 1):
+                with self.subTest(error=error, ready=ready):
+                    uart = FlushStatusUart(lambda sample: 1 if sample == 1 else error | ready)
+                    d = Driver(PARTS, uart)
+                    d.m.iff1 = d.m.iff2 = False
+                    d.m.memory[BUFFER + 1] = 0xA5
+                    d.call("uart_read_block_now", hl=BUFFER, b=2)
+                    self.assertEqual((d.carry, d.m.hl, d.m.d), (False, BUFFER + 1, 1))
+                    self.assertEqual(bytes(d.m.memory[BUFFER:BUFFER + 2]), bytes([ord("X"), 0xA5]))
+                    self.assertEqual((self.errors(d), len(uart.fifo), d.io), (error, ready, 3))
+                    d.call("uart_read_block_now", hl=d.m.hl, b=d.m.d)
+                    self.assertEqual((d.carry, d.m.hl, d.m.d, d.io), (False, BUFFER + 1, 1, 3))
+                    self.assertEqual((d.m.iff1, d.m.iff2, uart.errors), (False, False, []))
 
     def test_read_block_stops_at_an_error(self):
         d = self.d

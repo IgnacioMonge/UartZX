@@ -35,8 +35,8 @@
 ;                    Destroys A, BC, DE, HL.
 ;   uart_set_baud    HL = divisor table (uart_baud_115200 here, the others in
 ;                    next_baud_*.inc). It only writes the divisor: change the
-;                    ESP side first and call uart_flush afterwards. Safe with
-;                    interrupts enabled even if a handler uses NextRegs.
+;                    ESP side first and call uart_flush afterwards. Maskable IRQ
+;                    handlers may use NextRegs. An NMI must preserve selection.
 ;                    Destroys A, BC, DE, HL.
 ;   uart_read        CF=1 and A = byte, or CF=0: nothing waiting, or errors
 ;                    latched (uart_rx_errors is not zero). Destroys BC.
@@ -140,6 +140,17 @@ uart_set_baud_timing:
     jr z, uart_set_baud_index
     dec d
     jr nz, uart_set_baud_timing
+    ; All 256 selections were displaced. Protect one final select/read pair.
+    ld a, i                     ; P/V = IFF2
+    di
+    push af
+    ld a, NEXTREG_VIDEO_TIMING
+    out (c), a
+    inc b
+    in e, (c)
+    pop af
+    jp po, uart_set_baud_index
+    ei
 uart_set_baud_index:
     ld a, e
     and 7                       ; timings 0..6 VGA, 7 HDMI

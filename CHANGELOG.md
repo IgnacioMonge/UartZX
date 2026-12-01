@@ -9,6 +9,23 @@ from its first release.
 
 ### Added
 
+- One-launch Classic divTIESUS hardware comparison at 3.5 MHz. A 48K
+  snapshot times separate and interleaved RX/TX with identical 8192-byte
+  payloads in both directions. On the physical Spectrum the interleaved
+  transfer took 48 frames versus 95 for separate TX/RX (49.47% less time).
+  Both endpoints verified every byte in both phases.
+  [Hardware result](docs/divmmc-ab.md#hardware-result-2026-12-01)
+
+- Optional divMMC / ZX-Uno `uart_try_write_fast` attempts an L-input send
+  with one status sample. A busy UART leaves the byte available for retry
+  and preserves the TX failure latch. The 23-byte include uses existing RAM.
+  A bounded duplex example services RX between attempts and respects buffer
+  capacity. Tests cover port accesses, failure states, retries and both assemblers.
+- Optional Next `uart_read_block_now` returns on the first empty RX sample, so
+  a duplex caller can resume TX after a partial read. It uses the same buffer
+  bounds and RX error latch as `uart_read_block`. The include adds 29 code
+  bytes and uses the existing state.
+
 - Consumer dependency guide: pinned Git submodules, recursive clones, direct
   source includes, an explicit Git update-check target, application CI, license
   packaging and rollback. The README recommends this approach for maintained
@@ -37,7 +54,7 @@ from its first release.
   selections, both frame modes, injected recovery checks and over two hours of
   symmetric endurance with 169443328 B of verified payload.
 - Ready-to-include Next duplex flow selection, with 115200/2 Mbaud support,
-  immediate TX, bounded recovery and wire-idle query: 371 code/read-only bytes
+  immediate TX, bounded recovery and wire-idle query: 387 code/read-only bytes
   and two separately allocated state bytes. Both assemblers and a separate-object
   link verify the selection; individual leaves remain available.
 - Optional Next `next_flow.inc`: `uart_flow_enable` / `uart_flow_disable`
@@ -62,7 +79,7 @@ from its first release.
   behavior and the divMMC flush's fixed-poll guarantee.
 - Selectable `<backend>_core.inc` and optional ready, flush and block-read
   includes, plus independent string/block send helpers and AY mixer-preserving
-  initialization. Compatible duplex cores emit 77/188/332 code bytes and 1/2/3 state
+  initialization. Compatible duplex cores emit 77/204/332 code bytes and 1/2/3 state
   bytes for divMMC/Next/AY; omitted helpers emit no code or state. Bounded TX,
   fail-stop, RX error capture and Next's initial 115200 configuration remain
   mandatory. README tables and separate-object link tests record the costs.
@@ -200,7 +217,7 @@ from its first release.
   leaves with the same entry points and transport ABI. z88dk full-include
   builds must add the UartZX `src` directory to their include search path.
   No consumer is migrated automatically.
-- Full Next code shares interrupt-state-preserving reset controls (333 code
+- Full Next code shares interrupt-state-preserving reset controls (349 code
   + 2 state bytes); minimal builds omit all reset code. AY full code is 435
   bytes.
 - Compatible divMMC core/full includes retain all public entries and register
@@ -213,6 +230,10 @@ from its first release.
 
 ### Fixed
 
+- Next `uart_set_baud` now reads the video timing under an interrupt mask if
+  all 256 attempts lose the NextReg selection. This prevents a wrong baud
+  divisor during initialization or rate changes and preserves the caller's
+  interrupt state.
 - Both AY initializers preload TX and CTS high before enabling output. An ESP
   with data queued now holds its first byte until the driver is ready to read.
   Both leave port A (R14) selected so existing consumers can read or write

@@ -124,6 +124,7 @@ options, indirect calls or preprocessor feature combinations.
 | `divmmc_fast.inc` | The same, closed with `jp uart_tx_fail` | 61 B |
 | `divmmc_tx_fail.inc` | Default `uart_tx_fail`: latch 1, CF=1 | 7 B |
 | `divmmc_write.inc` | `uart_write` (A), preserves A/BC/DE/HL | 12 B |
+| `divmmc_try_write_fast.inc` | `uart_try_write_fast` (L), one TX attempt, preserves DE/HL | 23 B |
 | `divmmc_core.inc` | Open core, default destination and A adapter, same existing API | 77 B |
 | `divmmc.inc` | Compatible core + ready/flush/read-block | 156 B |
 
@@ -207,6 +208,23 @@ body, its string loop and its inline SNTP digit sequence. It tests byte values
 E/HL, busy/timeout/absent ports, one shared-state read per send, failure effects
 once, states 1/2, and failures at the first/middle/last byte of strings/blocks.
 The compatible A wrapper has the same checks and preserves A/BC/DE/HL.
+
+## Interleaving divMMC / ZX-Uno RX and TX
+
+Include `divmmc_try_write_fast.inc` after the fast or compatible driver. With
+the open core, place its failure destination first. With L = byte,
+`uart_try_write_fast` takes 137 T-states to accept
+it, 102 to report busy, or 32 to reject it on a pre-existing TX failure. Only
+AF and BC are scratch. It samples status at most once and never consumes RX.
+
+The [duplex example](../examples/divmmc_duplex.inc) sends from HL/B while
+storing received bytes at DE/C. B is the pending TX length and C is the free
+RX capacity, both 0..255. With C zero it leaves the received byte in the UART
+so CTS can hold the ESP. Each pending TX byte gets at most 16 attempts.
+On return, keep the updated pointers and counts even on failure. If carry is
+set and the latch is zero, HL still points to the byte to retry within the
+application's deadline. A nonzero latch requires application recovery.
+Continue servicing RX after TX finishes if the protocol expects more data.
 
 ## Next compatible adapter
 
@@ -354,6 +372,20 @@ single-byte read plus bookkeeping is too slow. This test uses no competing
 ISR, physical wait states or full application ring. It demonstrates a
 schedule, not a universal safe chunk size or throughput guarantee.
 
+For a duplex loop that must return to TX as soon as RX is empty, include
+`next_read_block_now.inc` after the core or full driver. Call `uart_read_block_now`
+with HL = destination and B = contiguous room (1..255, or 0 for 256). HL
+advances past the bytes stored, D is the remaining room, and carry means full.
+On a partial return, check `uart_rx_errors` before delivering the bytes.
+An existing error prevents all port reads. A new error is latched before the
+driver consumes the affected sample's data. The driver preserves E and IFF.
+
+With one queued byte, room for two and no further arrivals, this call takes
+137 T-states in the Z80 model. The gap-tolerant `uart_read_block` takes 5499
+while polling for a second byte. An initially empty FIFO costs 66 T-states
+with either entry. A full, already queued 256-byte block takes 18221 and
+20003 T-states respectively, excluding interrupts and hardware wait states.
+
 For RX progress **even when TX stalls**, preserve SpecTalkZX's scheduling
 outside the writer: service RX with room, attempt TX and publish RX faults.
 Select `next_try_write.inc` after the core or full include and call
@@ -472,7 +504,7 @@ the diagnostic NEX supplies a hardware-validation caller. See the
 [`examples/next_flow_uart.inc`](../examples/next_flow_uart.inc) supplies that
 selection as one include: core, immediate TX, budgeted recovery, wire-idle query,
 flow controls, effective-rate metadata and the 2000000 divisor table. It emits
-371 code/read-only bytes; allocate `next_vars.inc` separately in writable RAM
+387 code/read-only bytes; allocate `next_vars.inc` separately in writable RAM
 (two bytes). The example adds no entry points or state of its own. Its regression
 assembles identical bytes with sjasmplus/z88dk and links code and state in
 separate objects. Flow remains opt-in after board/ESP negotiation.
