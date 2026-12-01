@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from harness import ORG, ROOT, Driver, assemble, sjasmplus, source, z80asm
-from test_next import BUFFER, FRAMING, OVERFLOW, NextUart
+from test_next import BUFFER, FRAMING, NextUart
 
 BSS = 0xD000
 RING = 0xC800
@@ -144,12 +144,12 @@ class NextPhase3(unittest.TestCase):
     def test_assembly_parity_sizes_and_separate_object_link(self):
         cases = (
             ("next_dma_block", ("next_core.inc", "next_dma_block.inc"), ("next_vars.inc",),
-             ("uart_init", "uart_dma_read_block", "uart_dma_write_block"), 209 + 179),
+             ("uart_init", "uart_dma_read_block"), 209 + 123),
             ("next_im2_ring", ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
                                "next_ring256_fast.inc", "next_im2_ring.inc"),
              ("next_vars.inc", "ring256_vars.inc"),
              ("uart_init", "uart_ring_init", "uart_im2_enable", "uart_im2_disable", "uart_im2_rx_isr"),
-             209 + 29 + 134 + 72 + 91),
+             209 + 29 + 134 + 72 + 93),
         )
         for name, code_parts, var_parts, pubs, expected_code in cases:
             with self.subTest(leaf=name), tempfile.TemporaryDirectory() as tmp:
@@ -242,51 +242,6 @@ class NextPhase3(unittest.TestCase):
         self.assertEqual((d.carry, d.io, d.m.bc), (False, 0, 0))
         self.assertEqual(uart.errors, [])
 
-    def test_dma_write_burst_clamp_gates_and_rx_error_capture(self):
-        uart = ZxnDmaNextUart()
-        d = Driver(("next_core.inc", "next_dma_block.inc", "next_vars.inc"), uart)
-        uart.memory = d.m.memory
-        d.call("uart_init")
-
-        payload = bytes((i ^ 0xA5) for i in range(100))
-        d.m.memory[BUFFER : BUFFER + len(payload)] = payload
-
-        # BC == 0 must do zero I/O.
-        d.io = 0
-        d.call("uart_dma_write_block", hl=BUFFER, bc=0)
-        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.io), (False, BUFFER, 0, 0))
-
-        # len=100 clamps to 64 when TX FIFO is empty.
-        d.m.iff1 = d.m.iff2 = True
-        d.call("uart_dma_write_block", hl=BUFFER, bc=100, ix=0x2222, iy=0x3333)
-        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.m.iff1, d.m.ix, d.m.iy),
-                         (True, BUFFER + 64, 64, True, 0x2222, 0x3333))
-        self.assertEqual(bytes(uart.sent), payload[:64])
-        self.assertEqual(uart.dma_transfers[-1], ("tx", BUFFER, 0x133B, 64))
-
-        # Non-empty TX FIFO refuses DMA; sticky RX error on that check still latches!
-        uart.feed([None])
-        d.call("uart_dma_write_block", hl=BUFFER + 64, bc=36)
-        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.byte("uart_rx_errors")),
-                         (False, BUFFER + 64, 0, FRAMING))
-
-        # Advance time so TX FIFO empties, inject OVERFLOW, verify DMA sends remaining 36 AND latches OVERFLOW.
-        d.elapsed += uart.byte * 65
-        d.m.memory[d.symbols["uart_rx_errors"]] = 0
-        uart.overflow = True
-        d.m.iff1 = d.m.iff2 = False
-        d.call("uart_dma_write_block", hl=BUFFER + 64, bc=36)
-        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.m.iff1, d.byte("uart_rx_errors")),
-                         (True, BUFFER + 100, 36, False, OVERFLOW))
-        self.assertEqual(bytes(uart.sent), payload)
-
-        # uart_tx_failed != 0 skips I/O cleanly.
-        d.m.memory[d.symbols["uart_tx_failed"]] = 1
-        d.io = 0
-        d.call("uart_dma_write_block", hl=BUFFER, bc=10)
-        self.assertEqual((d.carry, d.io, d.m.bc), (False, 0, 0))
-        self.assertEqual(uart.errors, [])
-
     def test_im2_enable_disable_and_isr_drain_wrap_ack_and_backpressure(self):
         uart = NextIm2Uart(int_en_2=0x54)
         parts = ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
@@ -357,6 +312,67 @@ class NextPhase3(unittest.TestCase):
         d.call("uart_im2_disable")
         self.assertEqual(uart.int_en_2, 0x54)
         self.assertEqual(uart.errors, [])
+
+    def test_im2_early_reti_order_prevents_vhdl_edge_loss(self):
+        class VhdlIm2Uart(NextIm2Uart):
+            def __init__(self):
+                super().__init__(int_en_2=0x01)
+                self.im2_int_req = True
+                self.prev_avail = True
+                self.events = []
+                self.inject_after_first_read = False
+
+            def step_edge(self):
+                avail = len(self.fifo) > 0
+                if avail and not self.prev_avail and (self.int_en_2 & 0x01):
+                    self.im2_int_req = True
+                    self.int_stat_2 |= 0x01
+                self.prev_avail = avail
+
+            def inp(self, port):
+                val = super().inp(port)
+                if port == 0x143B:
+                    self.events.append(("fifo_read", len(self.fifo)))
+                    if self.inject_after_first_read:
+                        self.inject_after_first_read = False
+                        self.fifo.append((0x5A, False))
+                    self.step_edge()
+                return val
+
+        parts = ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
+                 "next_ring256_fast.inc", "next_im2_ring.inc", "next_vars.inc", "ring256_vars.inc")
+        for start_iff2 in (False, True):
+            with self.subTest(iff2=start_iff2):
+                uart = VhdlIm2Uart()
+                d = Driver(parts, uart)
+                d.call("uart_init")
+                d.call("uart_ring_init", a=RING_PAGE)
+                uart.fifo.append((0x41, False))
+                uart.inject_after_first_read = True
+
+                reti_states = []
+
+                def on_reti():
+                    # T80N RETI copies IFF2 -> IFF1 before S_ISR -> S_0 clears im2_int_req.
+                    d.m.iff1 = d.m.iff2
+                    reti_states.append((d.m.iff1, d.m.iff2, len(uart.fifo)))
+                    uart.events.append(("reti", len(uart.fifo)))
+                    uart.im2_int_req = False
+
+                d.m.set_reti_callback(on_reti)
+                d.call("uart_im2_rx_isr", iff1=False, iff2=start_iff2)
+
+                self.assertEqual(len(reti_states), 1)
+                self.assertEqual(reti_states[0], (False, False, 1))
+                self.assertEqual(uart.events[0], ("reti", 1))
+                self.assertEqual([e[0] for e in uart.events], ["reti", "fifo_read", "fifo_read"])
+                self.assertFalse(uart.im2_int_req)
+
+                # Byte arriving after FIFO drained creates a clean 0->1 rising edge with im2_int_req=False.
+                uart.fifo.append((0x5B, False))
+                uart.step_edge()
+                self.assertTrue(uart.im2_int_req)
+                self.assertEqual((d.m.iff1, d.m.iff2), (True, True))
 
 
 if __name__ == "__main__":

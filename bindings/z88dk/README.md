@@ -56,13 +56,20 @@ not call.
   `static uint8_t raw[512]; uint8_t *ring = (uint8_t *)(((uint16_t)raw + 255u) & 0xFF00u);`.
   `uartzx_ring_drain(max_bytes)` drains up to `min(max_bytes, free)` bytes
   without blocking (Next uses `uart_ring_drain_fast`; divMMC uses `uart_ring_drain`).
-- **Next `zxnDMA` bursts (`uartzx_dma_read_block`, `uartzx_dma_write_block`):**
-  transfer up to `384` RX bytes (`RX_NEAR_FULL`) or `64` TX bytes (`TX_EMPTY`,
-  core >= 3.01.10) when no DMA audio/sprite user is active. Return `0` when the
-  FIFO threshold is not met so the caller falls back to `uartzx_read_block_now()`
-  or `uartzx_write_block()`. Real Next hardware validation is pending.
+- **Next `zxnDMA` RX bursts (`uartzx_dma_read_block`):** transfers up to
+  `384` RX bytes when `RX_NEAR_FULL` is set and no DMA audio/sprite user is
+  active (hardware-verified on Next core `3.02.04`). Returns `0` below `384` B
+  so the caller falls back to `uartzx_read_block_now()`. Use
+  `uartzx_write_block()` for TX (`zxnDMA -> 0x133B` re-sends stale FIFO BRAM
+  contents on real Next `3.02.04` silicon).
 - **Next Hardware IM2 (`uartzx_im2_enable`, `uartzx_im2_disable`,
   `uartzx_im2_rx_isr`):** core >= 3.02.00 UART0 RX vector helper draining into
   the 256-byte ring (`uartzx_ring_init()` must run first; caller sets up
-  `NextReg 0xC0` and installs `uartzx_im2_rx_isr` at vector slot 1). Real Next
-  hardware validation is pending.
+  `NextReg 0xC0` and installs `uartzx_im2_rx_isr` at vector slot 1).
+  `uartzx_im2_rx_isr` executes Early-RETI (`di; call uart_im2_early_reti`
+  before draining, exiting via `ei; ret`) to eliminate the FPGA
+  `im2_peripheral.vhd` rising-edge blind window at 2 Mbaud (hardware-verified
+  on Next core `3.02.04`: 291 IRQs zero-polling paced + 47.06 KiB/s floods, 0
+  errors). Under `DI`, enable `NextReg 0xC6` *before* draining residual FIFO
+  bytes (and call `uartzx_im2_disable()` if the ring fills). Do not mix UART0
+  IM2 with UART0 DMA simultaneously (`o_dma_int` releases early at Early-RETI).

@@ -33,7 +33,7 @@
     PUBLIC _uartzx_baud_khz_1152000, _uartzx_baud_khz_2000000
     PUBLIC _uartzx_write, _uartzx_try_write, _uartzx_write_block
     PUBLIC _uartzx_rx_errors, _uartzx_read_block_now
-    PUBLIC _uartzx_dma_read_block, _uartzx_dma_write_block
+    PUBLIC _uartzx_dma_read_block
     PUBLIC _uartzx_flush_budget, _uartzx_tx_idle, _uartzx_ring_drain
 
 _uartzx_set_baud EQU uart_set_baud
@@ -144,15 +144,6 @@ _uartzx_dma_read_block:
     pop bc                      ; BC = room
     ex (sp), hl                 ; HL = buf, return address on SP
     call uart_dma_read_block    ; BC = transferred (0..384)
-    ld h, b
-    ld l, c
-    ret
-
-_uartzx_dma_write_block:
-    pop hl                      ; return address
-    pop bc                      ; BC = len
-    ex (sp), hl                 ; HL = src, return address on SP
-    call uart_dma_write_block   ; BC = sent (0..64)
     ld h, b
     ld l, c
     ret

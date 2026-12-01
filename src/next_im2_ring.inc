@@ -12,10 +12,23 @@
 ;     under DI. If main-line code calls uart_write while IM2 RX is active and
 ;     uart_write sees an RX error, main-line uart_latch_rx_error is a non-atomic
 ;     RMW on uart_rx_errors; wrap TX/error checks with DI if mixed with IRQs.
-;   - Anti-livelock backpressure: if uart_ring_drain_fast fills the ring (CF=1)
-;     or sees uart_rx_errors != 0, uart_im2_rx_isr clears NextReg 0xC6 bits 0..1
-;     before RETI so main-line code regains CPU to drain/flush and re-arm.
-;   - Real ZX Spectrum Next hardware validation for IM2 UART0 is pending.
+;   - Anti-livelock, Early-RETI & NextReg 0xCA semantics (ZX Next FPGA VHDL / 3.02.04):
+;     In im2_peripheral.vhd / im2_device.vhd, IM2 pending latch im2_int_req sets
+;     only on a rising edge of uart0_rx_avail or uart0_rx_near_full while 0xC6
+;     enables it, and clears ONLY on RETI (ED 4D) via o_isr_serviced -- writing
+;     NextReg 0xCA clears only software status int_status. At 2 Mbaud (5 us/B),
+;     draining before RETI hits a blind window where a byte arriving in the
+;     epilogue sets a rising edge that RETI immediately wipes while FIFO != 0,
+;     deadlocking future IRQs. Calling uart_im2_early_reti (DI; CALL ...; RETI)
+;     BEFORE uart_ring_drain_fast clears im2_int_req and releases S_ISR->S_0
+;     while IFF2=0 keeps IFF1=0 across T80N RETI; exiting via EI; RET leaves
+;     zero blind window. Trade-off: o_dma_int releases early at RETI, so do
+;     not mix UART0 HW IM2 with UART0 DMA simultaneously.
+;     Callers arming or re-arming 0xC6 MUST enable 0xC6 BEFORE draining residual
+;     FIFO bytes (and call uart_im2_disable if uart_ring_drain_fast sets CF=1).
+;     If uart_ring_drain_fast fills the ring (CF=1) or sees uart_rx_errors!=0,
+;     uart_im2_rx_isr masks NextReg 0xC6 bits 0..1 before RET so main-line code
+;     regains CPU to drain/flush and re-arm.
 ;
 ;   uart_im2_enable   A = mode (masked to 0x03: 0x01 = RX available, 0x02 = RX
 ;                     near-full >= 384 B [overrides bit 0 in hardware], 0 = off).
@@ -24,8 +37,8 @@
 ;   uart_im2_disable  Clears NextReg 0xC6 bits 0..1 atomically preserving bits
 ;                     2..7 and IFF. Destroys A, BC, D; preserves E, HL, IX, IY.
 ;   uart_im2_rx_isr   Hardware IM2 ISR entry for UART0 Rx. Preserves AF, BC,
-;                     DE, HL, NEXTREG_SELECT (0x243B), IX, IY and exits via
-;                     EI ; RETI.
+;                     DE, HL, NEXTREG_SELECT (0x243B), IX, IY; clears HW IM2
+;                     state via Early-RETI before drain and exits via EI ; RET.
 
 NEXTREG_INT_EN_2     EQU 0xC6
 NEXTREG_INT_STAT_2   EQU 0xCA
@@ -56,6 +69,8 @@ uart_im2_en_done:
     ret
 
 uart_im2_rx_isr:
+    di                          ; guarantee IFF1=IFF2=0 so T80N RETI keeps IFF1=0
+    call uart_im2_early_reti    ; release HW IM2 S_ISR->S_0 & clear im2_int_req BEFORE drain
     push af
     push bc
     push de
@@ -63,12 +78,17 @@ uart_im2_rx_isr:
     ld bc, NEXTREG_SELECT
     in a, (c)
     push af                     ; preserve caller's selected NextReg
+    ld a, NEXTREG_INT_STAT_2
+    out (c), a
+    inc b
+    ld a, UART_IM2_RX_MASK      ; clear software status bits 0..1 before draining
+    out (c), a
     ld b, 255
     call uart_ring_drain_fast   ; A = stored, CF=1 if ring full
     jr c, uart_im2_isr_mask     ; prevent livelock when ring cannot take more
     ld a, (uart_rx_errors)
     or a
-    jr z, uart_im2_isr_ack
+    jr z, uart_im2_isr_done
 uart_im2_isr_mask:
     ld bc, NEXTREG_SELECT
     ld a, NEXTREG_INT_EN_2
@@ -77,13 +97,7 @@ uart_im2_isr_mask:
     in a, (c)
     and 0xFC                    ; mask UART0 RX bits 0..1, preserve bits 2..7
     out (c), a
-uart_im2_isr_ack:
-    ld bc, NEXTREG_SELECT
-    ld a, NEXTREG_INT_STAT_2
-    out (c), a
-    inc b
-    ld a, UART_IM2_RX_MASK      ; write-1-to-clear UART0 RX interrupt status
-    out (c), a
+uart_im2_isr_done:
     pop af                      ; restore caller's selected NextReg
     ld bc, NEXTREG_SELECT
     out (c), a
@@ -92,4 +106,7 @@ uart_im2_isr_ack:
     pop bc
     pop af
     ei
+    ret
+
+uart_im2_early_reti:
     reti

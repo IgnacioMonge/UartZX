@@ -121,7 +121,6 @@ NEXT_C = """
 
 uint8_t rx_buf[264];
 uint8_t dma_rx_buf[400];
-uint8_t dma_tx_buf[80];
 uint8_t ring_raw[512];
 const uint8_t tx_data[8] = { 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80 };
 
@@ -234,19 +233,12 @@ uint16_t test_next_phase3_dma_and_im2(void) {
     uint16_t i;
     uint16_t got;
 
-    for (i = 0u; i < 80u; ++i) {
-        dma_tx_buf[i] = (uint8_t)(0x40u + i);
-    }
-    if (uartzx_dma_write_block(dma_tx_buf, 0u) != 0u) return 1;
-    if (uartzx_dma_read_block(dma_rx_buf, 0u) != 0u) return 2;
-    if (uartzx_dma_write_block(dma_tx_buf, 80u) != 64u) return 3;
-    if (uartzx_dma_write_block(dma_tx_buf + 64, 16u) != 0u) return 4;
-
-    if (uartzx_dma_read_block(dma_rx_buf, 400u) != UARTZX_DMA_RX_MAX) return 5;
+    if (uartzx_dma_read_block(dma_rx_buf, 0u) != 0u) return 1;
+    if (uartzx_dma_read_block(dma_rx_buf, 400u) != UARTZX_DMA_RX_MAX) return 2;
     got = uartzx_read_block_now(dma_rx_buf + UARTZX_DMA_RX_MAX, 16u);
-    if (got != 16u) return 6;
+    if (got != 16u) return 3;
     for (i = 0u; i < 400u; ++i) {
-        if (dma_rx_buf[i] != (uint8_t)((i * 5u + 3u) & 0xFFu)) return 7;
+        if (dma_rx_buf[i] != (uint8_t)((i * 5u + 3u) & 0xFFu)) return 4;
     }
 
     uartzx_im2_enable(UARTZX_IM2_RX_NEAR_FULL);
@@ -388,13 +380,9 @@ class Z88dkBindings(unittest.TestCase):
                 self.assertEqual(d.m.hl, 0)
 
                 d.call("uart_init")
-                uart.tx_stuck = False
-                uart.stick_at = None
-                d.elapsed += uart.byte * 65
                 uart.feed(bytes((i * 5 + 3) & 0xFF for i in range(400)))
                 d.call("_test_next_phase3_dma_and_im2")
                 self.assertEqual(d.m.hl, 0)
-                self.assertEqual(bytes(uart.sent[-64:]), bytes(0x40 + i for i in range(64)))
                 self.assertEqual(uart.int_en_2, 0x54)
                 self.assertIn("_uartzx_im2_rx_isr", linked[1])
                 self.assertEqual(uart.errors, [])
