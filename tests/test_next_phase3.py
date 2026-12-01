@@ -1,0 +1,363 @@
+"""Tests for Phase 3 ZX Spectrum Next leaves: zxnDMA bursts and Hardware IM2 ring ISR."""
+
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from harness import ORG, ROOT, Driver, assemble, sjasmplus, source, z80asm
+from test_next import BUFFER, FRAMING, OVERFLOW, NextUart
+
+BSS = 0xD000
+RING = 0xC800
+RING_PAGE = RING >> 8
+
+
+class ZxnDmaNextUart(NextUart):
+    """NextUart extended with zxnDMA (port 0x6B) WR0..WR6 command decoding."""
+
+    def __init__(self, memory=None):
+        super().__init__()
+        self.memory = memory
+        self.dma_transfers = []
+        self._dma_reset()
+
+    def _dma_reset(self):
+        self._dma_expect = []
+        self._dma_wr0 = None
+        self._dma_wr1 = None
+        self._dma_wr2 = None
+        self._dma_wr4 = None
+        self._dma_wr5 = None
+        self._dma_port_a = 0
+        self._dma_port_b = 0
+        self._dma_len = 0
+        self._dma_loaded = False
+
+    def _dma_write(self, value):
+        if self._dma_expect:
+            field = self._dma_expect.pop(0)
+            if field == "a_lo":
+                self._dma_port_a = (self._dma_port_a & 0xFF00) | value
+            elif field == "a_hi":
+                self._dma_port_a = (self._dma_port_a & 0x00FF) | (value << 8)
+            elif field == "len_lo":
+                self._dma_len = (self._dma_len & 0xFF00) | value
+            elif field == "len_hi":
+                self._dma_len = (self._dma_len & 0x00FF) | (value << 8)
+            elif field == "b_lo":
+                self._dma_port_b = (self._dma_port_b & 0xFF00) | value
+            elif field == "b_hi":
+                self._dma_port_b = (self._dma_port_b & 0x00FF) | (value << 8)
+            return
+
+        if value == 0xC3:
+            self._dma_reset()
+        elif value == 0x7D:
+            self._dma_wr0 = value
+            self._dma_loaded = False
+            self._dma_expect = ["a_lo", "a_hi", "len_lo", "len_hi"]
+        elif (value & 0xC7) == 0x04:
+            self._dma_wr1 = value
+        elif (value & 0xC7) == 0x00:
+            self._dma_wr2 = value
+        elif value == 0xAD:
+            self._dma_wr4 = value
+            self._dma_expect = ["b_lo", "b_hi"]
+        elif value == 0x82:
+            self._dma_wr5 = value
+        elif value == 0xCF:
+            if None in (self._dma_wr0, self._dma_wr1, self._dma_wr2, self._dma_wr4, self._dma_wr5):
+                self.errors.append("DMA LOAD before WR0..WR5 setup")
+            else:
+                self._dma_loaded = True
+        elif value == 0x87:
+            self._dma_exec()
+        else:
+            self.errors.append(f"unexpected zxnDMA command {value:#04x}")
+
+    def _dma_exec(self):
+        if not self._dma_loaded:
+            self.errors.append("DMA ENABLE before LOAD")
+            return
+        if self._dma_len == 0:
+            self.errors.append("DMA ENABLE with length 0 (would transfer 65536 bytes)")
+            return
+        if self.memory is None:
+            self.errors.append("DMA memory buffer not attached")
+            return
+        a_io = bool(self._dma_wr1 & 0x08)
+        b_io = bool(self._dma_wr2 & 0x08)
+        a_mode = (self._dma_wr1 >> 4) & 3
+        b_mode = (self._dma_wr2 >> 4) & 3
+        pa, pb = self._dma_port_a, self._dma_port_b
+        if a_io and a_mode == 2 and not b_io and b_mode == 1:
+            for i in range(self._dma_len):
+                self.memory[(pb + i) & 0xFFFF] = self.inp(pa)
+            self.dma_transfers.append(("rx", pa, pb, self._dma_len))
+        elif not a_io and a_mode == 1 and b_io and b_mode == 2:
+            for i in range(self._dma_len):
+                self.out(pb, self.memory[(pa + i) & 0xFFFF])
+            self.dma_transfers.append(("tx", pa, pb, self._dma_len))
+        else:
+            self.errors.append(
+                f"unsupported DMA mode WR1={self._dma_wr1:#04x} WR2={self._dma_wr2:#04x}"
+            )
+        self._dma_loaded = False
+
+    def out(self, port, value):
+        if (port & 0xFF) == 0x6B:
+            self._advance()
+            self._dma_write(value)
+            return
+        super().out(port, value)
+
+
+class NextIm2Uart(NextUart):
+    """NextUart extended with NextReg 0xC6 (INT EN 2) and 0xCA (INT STAT 2)."""
+
+    def __init__(self, int_en_2=0x54):
+        super().__init__()
+        self.int_en_2 = int_en_2
+        self.int_stat_2 = 0x00
+        self.stat2_acks = []
+
+    def inp(self, port):
+        if port == 0x253B and self.nextreg == 0xC6:
+            return self.int_en_2
+        if port == 0x253B and self.nextreg == 0xCA:
+            return self.int_stat_2
+        return super().inp(port)
+
+    def out(self, port, value):
+        if port == 0x253B and self.nextreg == 0xC6:
+            self.int_en_2 = value & 0xFF
+            return
+        if port == 0x253B and self.nextreg == 0xCA:
+            self.stat2_acks.append(value & 0xFF)
+            self.int_stat_2 &= ~(value & 0xFF)
+            return
+        super().out(port, value)
+
+
+class NextPhase3(unittest.TestCase):
+    def test_assembly_parity_sizes_and_separate_object_link(self):
+        cases = (
+            ("next_dma_block", ("next_core.inc", "next_dma_block.inc"), ("next_vars.inc",),
+             ("uart_init", "uart_dma_read_block", "uart_dma_write_block"), 209 + 179),
+            ("next_im2_ring", ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
+                               "next_ring256_fast.inc", "next_im2_ring.inc"),
+             ("next_vars.inc", "ring256_vars.inc"),
+             ("uart_init", "uart_ring_init", "uart_im2_enable", "uart_im2_disable", "uart_im2_rx_isr"),
+             209 + 29 + 134 + 72 + 91),
+        )
+        for name, code_parts, var_parts, pubs, expected_code in cases:
+            with self.subTest(leaf=name), tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                includes = [source(p) for p in code_parts + var_parts]
+                sj = sjasmplus(tmp, "sj", includes)
+                z80 = z80asm(tmp, "z80", includes)
+                self.assertEqual(sj, z80)
+                var_size = 2 if var_parts == ("next_vars.inc",) else 5
+                self.assertEqual(len(sj), expected_code + var_size)
+                (tmp / "caller.asm").write_text(
+                    f"SECTION code_user\nORG {ORG}\n"
+                    f"EXTERN {', '.join(pubs)}\n"
+                    + "\n".join(f"call {p}" for p in pubs)
+                    + f"\nret\nSECTION bss_user\nORG {BSS}\n"
+                )
+                lines = (
+                    ["SECTION code_user", f"PUBLIC {', '.join(pubs)}"]
+                    + [f'INCLUDE "{source(p)}"' for p in code_parts]
+                    + ["SECTION bss_user"]
+                    + [f'INCLUDE "{source(p)}"' for p in var_parts]
+                )
+                assemble(
+                    tmp, "linked", lines, "z88dk-z80asm", f"-I{ROOT / 'src'}",
+                    "-b", "-m", "-split-bin", "-o=linked.bin", "caller.asm", "linked.asm",
+                )
+                linked_code = (tmp / "linked_code_user.bin").read_bytes()
+                linked_bss = (tmp / "linked_bss_user.bin").read_bytes()
+                self.assertEqual(len(linked_bss), var_size)  # zero extra BSS RAM
+                self.assertEqual(len(linked_code), len(sj) - var_size + 3 * len(pubs) + 1)
+                symbols = {
+                    sym: int(val, 16)
+                    for sym, val in re.findall(
+                        r"^(\w+)\s+= \$([0-9A-F]+) ;", (tmp / "linked.map").read_text(), re.M
+                    )
+                }
+                for sym in pubs:
+                    self.assertIn(sym, symbols)
+
+    def test_dma_read_burst_clamp_tail_and_gates(self):
+        uart = ZxnDmaNextUart()
+        d = Driver(("next_core.inc", "next_read_block_now.inc", "next_dma_block.inc", "next_vars.inc"), uart)
+        uart.memory = d.m.memory
+        d.call("uart_init")
+
+        # BC == 0 must do zero I/O and leave HL untouched.
+        d.io = 0
+        d.call("uart_dma_read_block", hl=BUFFER, bc=0, ix=0x1234, iy=0x5678)
+        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.io, d.m.ix, d.m.iy),
+                         (False, BUFFER, 0, 0, 0x1234, 0x5678))
+
+        # Below RX_NEAR_FULL (383 bytes): refuses DMA, leaves bytes untouched for tail fallback.
+        uart.feed(bytes(i & 0xFF for i in range(383)))
+        d.m.iff1 = d.m.iff2 = False
+        d.call("uart_dma_read_block", hl=BUFFER, bc=500, ix=0x1234, iy=0x5678)
+        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.m.iff1, d.m.ix, d.m.iy),
+                         (False, BUFFER, 0, False, 0x1234, 0x5678))
+        self.assertEqual(uart.dma_transfers, [])
+
+        # At RX_NEAR_FULL (383 + 17 = 400 bytes), room=500 clamps to 384; tail finishes 16 bytes.
+        payload = bytes((i * 3 + 1) & 0xFF for i in range(400))
+        uart.fifo.clear()
+        uart.feed(payload)
+        d.m.iff1 = d.m.iff2 = True
+        d.call("uart_dma_read_block", hl=BUFFER, bc=500, ix=0x1234, iy=0x5678)
+        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.m.iff1, d.m.ix, d.m.iy),
+                         (True, BUFFER + 384, 384, True, 0x1234, 0x5678))
+        self.assertEqual(uart.dma_transfers, [("rx", 0x143B, BUFFER, 384)])
+
+        d.call("uart_read_block_now", hl=BUFFER + 384, b=16)
+        self.assertEqual((d.carry, d.m.hl, d.m.d), (True, BUFFER + 400, 0))
+        self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 400]), payload)
+
+        # Partial room (100 < 384) when RX_NEAR_FULL is set transfers exactly 100 bytes.
+        uart.feed(payload)
+        d.m.iff1 = d.m.iff2 = False
+        d.call("uart_dma_read_block", hl=BUFFER, bc=100)
+        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.m.iff1), (True, BUFFER + 100, 100, False))
+        self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 100]), payload[:100])
+
+        # New RX framing/overflow error on status read latches error and blocks DMA.
+        uart.feed([None])
+        d.call("uart_dma_read_block", hl=BUFFER, bc=384)
+        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.byte("uart_rx_errors")),
+                         (False, BUFFER, 0, FRAMING))
+
+        # Pre-existing latched error skips I/O completely.
+        d.io = 0
+        d.call("uart_dma_read_block", hl=BUFFER, bc=384)
+        self.assertEqual((d.carry, d.io, d.m.bc), (False, 0, 0))
+        self.assertEqual(uart.errors, [])
+
+    def test_dma_write_burst_clamp_gates_and_rx_error_capture(self):
+        uart = ZxnDmaNextUart()
+        d = Driver(("next_core.inc", "next_dma_block.inc", "next_vars.inc"), uart)
+        uart.memory = d.m.memory
+        d.call("uart_init")
+
+        payload = bytes((i ^ 0xA5) for i in range(100))
+        d.m.memory[BUFFER : BUFFER + len(payload)] = payload
+
+        # BC == 0 must do zero I/O.
+        d.io = 0
+        d.call("uart_dma_write_block", hl=BUFFER, bc=0)
+        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.io), (False, BUFFER, 0, 0))
+
+        # len=100 clamps to 64 when TX FIFO is empty.
+        d.m.iff1 = d.m.iff2 = True
+        d.call("uart_dma_write_block", hl=BUFFER, bc=100, ix=0x2222, iy=0x3333)
+        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.m.iff1, d.m.ix, d.m.iy),
+                         (True, BUFFER + 64, 64, True, 0x2222, 0x3333))
+        self.assertEqual(bytes(uart.sent), payload[:64])
+        self.assertEqual(uart.dma_transfers[-1], ("tx", BUFFER, 0x133B, 64))
+
+        # Non-empty TX FIFO refuses DMA; sticky RX error on that check still latches!
+        uart.feed([None])
+        d.call("uart_dma_write_block", hl=BUFFER + 64, bc=36)
+        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.byte("uart_rx_errors")),
+                         (False, BUFFER + 64, 0, FRAMING))
+
+        # Advance time so TX FIFO empties, inject OVERFLOW, verify DMA sends remaining 36 AND latches OVERFLOW.
+        d.elapsed += uart.byte * 65
+        d.m.memory[d.symbols["uart_rx_errors"]] = 0
+        uart.overflow = True
+        d.m.iff1 = d.m.iff2 = False
+        d.call("uart_dma_write_block", hl=BUFFER + 64, bc=36)
+        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.m.iff1, d.byte("uart_rx_errors")),
+                         (True, BUFFER + 100, 36, False, OVERFLOW))
+        self.assertEqual(bytes(uart.sent), payload)
+
+        # uart_tx_failed != 0 skips I/O cleanly.
+        d.m.memory[d.symbols["uart_tx_failed"]] = 1
+        d.io = 0
+        d.call("uart_dma_write_block", hl=BUFFER, bc=10)
+        self.assertEqual((d.carry, d.io, d.m.bc), (False, 0, 0))
+        self.assertEqual(uart.errors, [])
+
+    def test_im2_enable_disable_and_isr_drain_wrap_ack_and_backpressure(self):
+        uart = NextIm2Uart(int_en_2=0x54)
+        parts = ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
+                 "next_ring256_fast.inc", "next_im2_ring.inc", "next_vars.inc", "ring256_vars.inc")
+        d = Driver(parts, uart)
+        d.call("uart_init")
+        d.call("uart_ring_init", a=RING_PAGE)
+
+        # Enable with IFF1=False and IFF1=True; bits 2..7 (0x54) must stay untouched.
+        d.m.iff1 = d.m.iff2 = False
+        d.call("uart_im2_enable", a=0xFF, e=0x33, hl=0x4455, ix=0x1111, iy=0x2222)
+        self.assertEqual((uart.int_en_2, d.m.e, d.m.hl, d.m.ix, d.m.iy, d.m.iff1),
+                         (0x57, 0x33, 0x4455, 0x1111, 0x2222, False))
+
+        d.m.iff1 = d.m.iff2 = True
+        d.call("uart_im2_enable", a=0x02)
+        self.assertEqual((uart.int_en_2, d.m.iff1), (0x56, True))
+
+        # Pre-advance ring head to 240 so ISR drain wraps across page boundary 0xFF -> 0x00.
+        for i in range(240):
+            d.call("uart_ring_push", a=i)
+        for _ in range(240):
+            d.call("uart_ring_pop")
+
+        burst = bytes((0xA0 + i) & 0xFF for i in range(40))
+        uart.feed(burst)
+        uart.int_stat_2 = 0x06  # bit 1 = UART0 RX near-full, bit 2 = UART0 TX (must survive!)
+        uart.nextreg = 0x11     # caller active NextReg before interrupt
+
+        d.call("uart_im2_rx_isr", iff1=False, iff2=False,
+               af=0x9942, bc=0x1234, de=0x5678, hl=0x9ABC, ix=0xDEAD, iy=0xBEEF)
+        self.assertEqual((d.m.af, d.m.bc, d.m.de, d.m.hl, d.m.ix, d.m.iy),
+                         (0x9942, 0x1234, 0x5678, 0x9ABC, 0xDEAD, 0xBEEF))
+        self.assertEqual((d.m.iff1, d.m.iff2), (True, True))
+        self.assertEqual(uart.nextreg, 0x11)
+        self.assertEqual(uart.stat2_acks[-1], 0x03)
+        self.assertEqual(uart.int_stat_2, 0x04)  # bit 2 untouched
+        self.assertEqual(uart.int_en_2, 0x56)    # still armed
+
+        got = []
+        while True:
+            d.call("uart_ring_pop")
+            if not d.carry:
+                break
+            got.append(d.m.a)
+        self.assertEqual(bytes(got), burst)
+
+        # Anti-livelock 1: 300 bytes in FIFO fills 255-slot ring -> masks bits 0..1 of NextReg 0xC6.
+        uart.feed(bytes(i & 0xFF for i in range(300)))
+        uart.int_stat_2 = 0x03
+        d.call("uart_im2_rx_isr", iff1=False, iff2=False)
+        self.assertEqual(uart.int_en_2, 0x54)    # UART0 RX masked, bits 2..7 kept
+        self.assertEqual(len(uart.fifo), 45)
+        self.assertEqual((d.m.iff1, d.m.iff2), (True, True))
+        d.call("uart_ring_clear")
+        uart.fifo.clear()
+
+        # Anti-livelock 2: RX framing error stops drain -> masks bits 0..1 of NextReg 0xC6.
+        d.call("uart_im2_enable", a=0x01)
+        self.assertEqual(uart.int_en_2, 0x55)
+        uart.feed([None, 0x41])
+        d.call("uart_im2_rx_isr", iff1=False, iff2=False)
+        self.assertEqual(d.byte("uart_rx_errors"), FRAMING)
+        self.assertEqual(uart.int_en_2, 0x54)
+        self.assertEqual((d.m.iff1, d.m.iff2), (True, True))
+
+        d.call("uart_im2_enable", a=0x02)
+        d.call("uart_im2_disable")
+        self.assertEqual(uart.int_en_2, 0x54)
+        self.assertEqual(uart.errors, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

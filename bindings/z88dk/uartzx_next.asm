@@ -20,21 +20,27 @@
     INCLUDE "send.inc"
     INCLUDE "ring256.inc"
     INCLUDE "next_ring256_fast.inc"
+    INCLUDE "next_dma_block.inc"
+    INCLUDE "next_im2_ring.inc"
     INCLUDE "uartzx_common.inc"
 
     PUBLIC _uartzx_set_baud
     PUBLIC _uartzx_flow_enable, _uartzx_flow_disable
+    PUBLIC _uartzx_im2_enable, _uartzx_im2_disable, _uartzx_im2_rx_isr
     PUBLIC _uartzx_esp_reset_assert, _uartzx_esp_reset_release, _uartzx_esp_reset
     PUBLIC _uartzx_baud_9600, _uartzx_baud_57600, _uartzx_baud_115200
     PUBLIC _uartzx_baud_230400, _uartzx_baud_1152000, _uartzx_baud_2000000
     PUBLIC _uartzx_baud_khz_1152000, _uartzx_baud_khz_2000000
     PUBLIC _uartzx_write, _uartzx_try_write, _uartzx_write_block
     PUBLIC _uartzx_rx_errors, _uartzx_read_block_now
+    PUBLIC _uartzx_dma_read_block, _uartzx_dma_write_block
     PUBLIC _uartzx_flush_budget, _uartzx_tx_idle, _uartzx_ring_drain
 
 _uartzx_set_baud EQU uart_set_baud
 _uartzx_flow_enable EQU uart_flow_enable
 _uartzx_flow_disable EQU uart_flow_disable
+_uartzx_im2_disable EQU uart_im2_disable
+_uartzx_im2_rx_isr EQU uart_im2_rx_isr
 _uartzx_esp_reset_assert EQU uart_esp_reset_assert
 _uartzx_esp_reset_release EQU uart_esp_reset_release
 _uartzx_esp_reset EQU uart_esp_reset
@@ -132,6 +138,28 @@ _uartzx_ring_drain:
     ld l, a
     ld h, 0
     ret
+
+_uartzx_dma_read_block:
+    pop hl                      ; return address
+    pop bc                      ; BC = room
+    ex (sp), hl                 ; HL = buf, return address on SP
+    call uart_dma_read_block    ; BC = transferred (0..384)
+    ld h, b
+    ld l, c
+    ret
+
+_uartzx_dma_write_block:
+    pop hl                      ; return address
+    pop bc                      ; BC = len
+    ex (sp), hl                 ; HL = src, return address on SP
+    call uart_dma_write_block   ; BC = sent (0..64)
+    ld h, b
+    ld l, c
+    ret
+
+_uartzx_im2_enable:
+    ld a, l
+    jp uart_im2_enable
 
     SECTION bss_user
 

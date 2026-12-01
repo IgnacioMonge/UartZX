@@ -56,13 +56,23 @@ extern uint8_t uartzx_ring_push(uint8_t byte) __z88dk_fastcall;   /* 1 stored, 0
 extern int16_t uartzx_ring_pop(void);                             /* 0..255 or -1 */
 extern uint8_t uartzx_ring_drain(uint8_t max_bytes) __z88dk_fastcall;
 
+#define UARTZX_DMA_RX_MAX     384u
+#define UARTZX_DMA_TX_MAX     64u
+#define UARTZX_IM2_RX_AVAIL   0x01u
+#define UARTZX_IM2_RX_NEAR_FULL 0x02u
+
 /* ZX Spectrum Next extensions (implemented only by uartzx_next.asm) */
 extern uint8_t uartzx_rx_errors(void);
 extern uint16_t uartzx_read_block_now(uint8_t *buf, uint16_t room) __smallc __z88dk_callee;
+extern uint16_t uartzx_dma_read_block(uint8_t *buf, uint16_t room) __smallc __z88dk_callee;
+extern uint16_t uartzx_dma_write_block(const uint8_t *buf, uint16_t len) __smallc __z88dk_callee;
 extern uint8_t uartzx_flush_budget(uint16_t samples) __z88dk_fastcall;
 extern uint8_t uartzx_tx_idle(void);
 extern void uartzx_flow_enable(void);
 extern void uartzx_flow_disable(void);
+extern void uartzx_im2_enable(uint8_t mode) __z88dk_fastcall;
+extern void uartzx_im2_disable(void);
+extern void uartzx_im2_rx_isr(void);
 extern void uartzx_esp_reset_assert(void);
 extern void uartzx_esp_reset_release(void);
 extern void uartzx_esp_reset(void);

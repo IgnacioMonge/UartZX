@@ -56,3 +56,13 @@ not call.
   `static uint8_t raw[512]; uint8_t *ring = (uint8_t *)(((uint16_t)raw + 255u) & 0xFF00u);`.
   `uartzx_ring_drain(max_bytes)` drains up to `min(max_bytes, free)` bytes
   without blocking (Next uses `uart_ring_drain_fast`; divMMC uses `uart_ring_drain`).
+- **Next `zxnDMA` bursts (`uartzx_dma_read_block`, `uartzx_dma_write_block`):**
+  transfer up to `384` RX bytes (`RX_NEAR_FULL`) or `64` TX bytes (`TX_EMPTY`,
+  core >= 3.01.10) when no DMA audio/sprite user is active. Return `0` when the
+  FIFO threshold is not met so the caller falls back to `uartzx_read_block_now()`
+  or `uartzx_write_block()`. Real Next hardware validation is pending.
+- **Next Hardware IM2 (`uartzx_im2_enable`, `uartzx_im2_disable`,
+  `uartzx_im2_rx_isr`):** core >= 3.02.00 UART0 RX vector helper draining into
+  the 256-byte ring (`uartzx_ring_init()` must run first; caller sets up
+  `NextReg 0xC0` and installs `uartzx_im2_rx_isr` at vector slot 1). Real Next
+  hardware validation is pending.
