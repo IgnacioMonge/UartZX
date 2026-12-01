@@ -1,147 +1,49 @@
 # UartZX
 
-A shared UART driver, in Z80 assembly, for talking to an ESP Wi-Fi module
-from a ZX Spectrum or a ZX Spectrum Next. One source tree, three hardware
-backends, the same entry points on all of them.
+**English** | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
 
-## What it does
+Shared Z80 assembly ESP Wi-Fi UART drivers and `z88dk` C bindings for ZX Spectrum (divMMC/ZX-Uno, ZX Spectrum Next, AY-3-8912) behind one portable API.
 
-| Backend | Hardware | Minimal code | Compatible full code | State |
-|---|---|---:|---:|---:|
-| divMMC / ZX-Uno | ZX-Uno compatible UART (`#FC3B`/`#FD3B`): divTIESUS, ZX-Uno. Fixed 115200 baud | 77 B | 156 B | 1 B |
-| Next | Internal UART (`#133B`..`#163B`), initially 115200 baud | 209 B | 354 B | 2 B |
-| AY | Serial on AY-3-8912 port A, 9600 baud | 332 B | 435 B | 3 B |
+| Backend | Hardware & baud | Minimal core | Compatible full | State RAM | Hardware verification |
+|---|---|---:|---:|---:|---|
+| **divMMC / ZX-Uno** | `#FC3B`/`#FD3B` (divTIESUS, ZX-Uno), fixed `115200` | `77 B` | `156 B` | `1 B` | Physical Spectrum (`3.5 MHz`): interleaved `8192 B` duplex in `48` vs `95` frames (`0` errors) |
+| **ZX Spectrum Next** | Internal UART `#133B`–`#163B`, `115200`–`2000000` | `209 B` | `354 B` | `2 B` | Physical Next (`core 3.02.04`, `2 Mbaud`): `44/44` battery, `5 min` duplex, `80.0 KiB/s` ring, `zxnDMA` RX, `47.06 KiB/s` IM2 |
+| **AY-3-8912** | Bit-banged port A, fixed `9600` (`48K`/`128K`) | `332 B` | `435 B` | `3 B` | Bit/frame-exact emulation (`48K`, `128K`, ±2.5% drift); hardware probe pending |
 
-Minimal means `src/<backend>_core.inc`; full means the existing
-`src/<backend>.inc`. Both need `src/<backend>_vars.inc` in RAM, or equivalent
-application-owned storage. These are measured emitted code and state sizes,
-verified with both assemblers and a z88dk link with code and BSS apart.
-Send helpers and other optional files are additional; see the costs below.
+---
 
-Every backend offers the same routines:
+## Choose your setup
 
-| Routine | In | Out |
-|---|---|---|
-| `uart_init` | | Driver ready |
-| `uart_read` | | CF=1 and A = byte, or CF=0: nothing to read |
-| `uart_ready` | | CF=1 when a byte is waiting; nothing is consumed |
-| `uart_write` | A = byte | CF=0 sent, CF=1 not sent. Preserves A, BC, DE, HL |
-| `uart_flush` | | Discards pending input |
-| `uart_read_block` | HL = buffer, B = room | HL = next free position, D = room left, CF=1 buffer full |
-| `uart_write_string` (`src/send.inc`) | HL = NUL-terminated text | CF=1 and HL at the unsent byte on failure |
-| `uart_write_block` (`src/send.inc`) | HL = data, BC = length | CF=1, HL and BC at the unsent byte on failure |
+| Your goal | What to include / link | Code + state | Notes |
+|---|---|---:|---|
+| **C program (`z88dk`: `sccz80`, `sdcc_iy`, `sdcc_ix`)** | [uartzx.h](bindings/z88dk/uartzx.h) + [uartzx_next.asm](bindings/z88dk/uartzx_next.asm) or [uartzx_divmmc.asm](bindings/z88dk/uartzx_divmmc.asm) | Wrappers + ASM core | All UART logic stays in Z80 ASM; see [z88dk C bindings](bindings/z88dk/README.md) |
+| **Drop-in ASM across backends** | `src/<backend>.inc` + `src/send.inc` + `src/<backend>_vars.inc` | `180–459 B` + `1–3 B` | Identical entry points across divMMC, Next, AY |
+| **Next bulk transfers (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + (`next_dma_block.inc` RX or `ring256.inc` + `next_ring256_fast.inc`) | `+123–206 B` | Up to `80.0 KiB/s` (`ring256`); use CPU TX (`uart_write_block_fast`), never `zxnDMA` TX to `0x133B` |
+| **Next 50 Hz game / async IRQ RX (`core >= 3.02.00`)** | `ring256.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` | `+299 B` + `3 B` + `256 B` ring | **0% main-loop polling** via Early-RETI (`4096 B` paced = `291` IRQs / `0` re-arms); [frame-loop example](examples/game_frame_loop.inc) |
+| **Classic tight RAM or interleaved duplex** | `divmmc_fast_open.inc` + app fail handler (`examples/classic_uart.inc`), add `divmmc_try_write_fast.inc` for duplex | `88 B` + `1 B` (`+25 B` duplex) | Zero internal TX stack, `143 T` per ready TX; [duplex example](examples/divmmc_duplex.inc) |
+| **AY keeping tone/noise music settings** | `ay_init_keep_mixer.inc` before `ay_core.inc` | `+43 B` | Preserves PSG mixer register bits outside port A |
 
-The core supplies `uart_init`, `uart_read`, `uart_read_raw` and `uart_write`.
-The other routines are selected through optional includes. TX timeouts,
-fail-stop and receive error capture are always part of the core.
+---
 
-The driver moves bytes. AT commands, ring buffers, receive deadlines and
-recovery policy stay in the application.
+## Installation
 
-The exact contract of each backend (registers destroyed, interrupts, error
-handling, T-state costs) is in the header of its `_core.inc` file. Read it before
-using a backend: they are not identical. In particular:
+For maintained projects, pin UartZX as a Git submodule at a reviewed commit (see [consumer dependency guide](docs/dependency-integration.md)):
 
-- **divMMC / ZX-Uno:** the receiver holds one byte, so the ESP must use CTS
-  flow control (`AT+UART_CUR=115200,8,1,0,2`). An interrupt handler using
-  any ZX-Uno indexed register must restore the previous `#FC3B` selection.
-  An unattached port on a Spectrum 48K can return display bytes and make TX appear
-  ready and RX appear to have data. To confirm an ESP is responding, send
-  a command and require its complete reply within a bounded wait.
-- **Next:** receive errors (FIFO overflow, framing) stop `uart_read` until
-  `uart_flush`, so a stream with a hole is never handed over as whole.
-  Both flush routines require 2048 consecutive samples with an empty RX FIFO
-  and no new framing or overflow error. A failed flush preserves the errors
-  it observed and sets the overflow bit to keep reception blocked.
-  `uart_set_baud` selects the ESP UART and clears the upper three divisor
-  bits before programming the rate. `uart_esp_reset` pulses the reset line
-  of the ESP, which also resets the expansion bus.
-  Optional `next_reset.inc` offers assert/release without HALT or boot waits,
-  preserving the interrupt enable state for application-owned waits.
-  Optional `next_read_block_now.inc` drains up to the supplied capacity and
-  returns on the first empty FIFO sample, including after a partial read.
-  Optional `next_flush_budget.inc` bounds recovery by a total status-sample
-  budget; `next_try_write.inc` attempts TX once so the application can service
-  RX even while TX stays full. Neither changes the compatible full include.
-  `next_tx_idle.inc` queries final serial completion; `next_baud_khz.inc`
-  exposes the two fast modes' effective rates for application-owned ESP setup.
-  Optional `next_flow.inc` controls ESP hardware flow after application-owned
-  board checks and negotiation. It preserves the previous ESP/Pi selection;
-  initialization still turns flow off.
-  The [duplex flow selection](examples/next_flow_uart.inc) combines these
-  optional controls with the core, recovery, TX idle and 2 Mbaud metadata/table:
-  392 code/read-only bytes plus the two separately allocated state bytes.
-  `uart_write_block` reads no input while it sends. With flow disabled, at the
-  same rate both ways with both FIFOs initially empty, a send longer than 575 bytes can
-  overflow the RX FIFO at 115200 baud, and a shorter one at faster rates
-  (391 bytes at 2000000 baud and
-  28 MHz). With 128 bytes already pending, even a 512-byte send overflows.
-  Service RX before sending and between bounded parts; the
-  [adoption guide](docs/integration.md#simultaneous-next-rx-and-tx) gives the
-  occupancy/time budget and a tested schedule.
-  `uart_write_block_fast` (`src/next_write_block.inc`, optional) does the
-  same job with the same checks in 72 T-states a byte instead of 183,
-  counted without the Next's wait states.
-- **AY:** sending and receiving run with interrupts off and return with them
-  enabled; `uart_read` waits up to 3.9 ms; the code and the stack must be in
-  uncontended memory; `uart_ready` only knows about a byte already captured.
-  A byte whose stop bit reads low stops reception until `uart_flush`, as a
-  framing error does on the Next. `uart_init` rewrites the whole mixer
-  register; `uart_init_keep_mixer` only makes port A an output, so music
-  keeps its tone and noise settings. Both preload TX and CTS high before
-  enabling the outputs, so a waiting ESP holds its first byte until a read.
-  Both return with port A (R14) selected for direct pin access.
-  The ESP must already run at 9600 baud with CTS flow control.
-  An incomplete `uart_flush` latches `UART_RX_RECOVERY` (`0x80`) and refuses
-  normal reads until a flush completes or `uart_init` clears it. A later
-  framing error during `uart_read_raw` sets bit 6 as well (`0xC0`).
-  `uart_esp_set_9600` (`src/ay_speed.inc`) sets that, **persistently**: it
-  rewrites the ESP's stored configuration, which then applies to every other
-  interface the module is plugged into.
+```sh
+git submodule add -b main https://github.com/IgnacioMonge/UartZX.git vendor/UartZX
+git -C vendor/UartZX checkout --detach 101f7e0d85ca4763fd1b3957f03e1967d18396a8
+git add .gitmodules vendor/UartZX
+```
 
-## Where it comes from
+To copy `src/` directly instead, keep the `src/` directory layout intact. For `z88dk-z80asm`, pass `-I UartZX/src` so nested includes resolve; `sjasmplus` resolves them relative to the including file.
 
-Five ZX Spectrum networking programs by the same author each carried their
-own copy of the UART driver, and the copies had drifted apart:
-[NetManZX](https://github.com/IgnacioMonge/NetManZX),
-[BridgeZX](https://github.com/IgnacioMonge/BridgeZX),
-[SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx),
-[BitStream](https://github.com/IgnacioMonge/BitStream) and NetChessZX. This
-repository compares those drivers, keeps what each one does best and drops
-the rest, so the programs can share one driver instead of five.
+---
 
-- NetManZX is based on [netman-zx](https://github.com/nihirash/netman-zx) by
-  Alex Nihirash, which has an AY, a ZX-Uno and a Next driver, and the other
-  programs' drivers share its register names and access sequences. The AY
-  backend here still carries its receive polling loops and all its bit
-  timing; the
-  divMMC and Next backends were redesigned from the HDL but keep that
-  vocabulary.
-- The hardware behaviour the drivers rely on was read from the published
-  HDL: the [ZX-Uno core](https://github.com/mcleod-ideafix/zxuno_spectrum_core),
-  the [divTIESUS CPLD](https://github.com/anarsoul/divtiesus_maple) and the
-  [ZX Spectrum Next core](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA).
-- `docs/design.md` records, per backend, every feature found in the
-  application drivers, whether it was taken or dropped, and why.
-  `docs/baseline-review.md` is the comparison that started it, and
-  `docs/sources.md` lists the versions that were compared.
+## Quick start
 
-## How to use it
+### Assembly (`sjasmplus`)
 
-For a maintained application, use a Git submodule pinned to a reviewed commit.
-The [consumer dependency guide](docs/dependency-integration.md) covers setup,
-reproducible clones, explicit update checks, CI and rollback. Copying `src/`
-is also supported, with synchronization owned by the application.
-Include one backend per build, plus `send.inc` if you want both send helpers.
-Code and state are separate files so you decide where the variables live.
-The existing full includes retain their entry points and ABI. For z88dk,
-add `-I UartZX/src` (or the absolute path to `src`) to the assembler command:
-nested includes are resolved through its include search path. sjasmplus
-resolves them relative to the including file. Keep the `src` directory intact.
-
-This sjasmplus example sends `AT` on an idle connection and returns CF=1
-after a complete `OK\r\n` line. An echo or a blank line can precede it.
-Choose the poll budget for the CPU speed and the ESP response deadline.
+This `sjasmplus` example sends `AT` on an idle connection and returns `CF=1` after a complete `OK\r\n` line (ignoring echoes or leading blank lines). Pick the poll budget in `DE` for your CPU clock and ESP deadline:
 
 ```asm
 start:
@@ -189,7 +91,9 @@ reply:
     endmodule
 ```
 
-z88dk-z80asm (the state files are zero-initialised, so they can go in bss):
+### Assembly (`z88dk-z80asm`)
+
+State files are zero-initialized, so place them in `bss_user` (RAM):
 
 ```asm
     SECTION code_user
@@ -201,221 +105,157 @@ z88dk-z80asm (the state files are zero-initialised, so they can go in bss):
     INCLUDE "UartZX/src/next_vars.inc"
 ```
 
-C programs using z88dk (`sccz80`, `sdcc_iy`, `sdcc_ix`) can include
-[the z88dk C bindings](bindings/z88dk/README.md) (`bindings/z88dk/uartzx.h`
-plus `uartzx_divmmc.asm` or `uartzx_next.asm`), or call the assembly entry
-points through custom wrappers when matching an existing codebase ABI.
+### C (`z88dk`)
+
+Include `bindings/z88dk/uartzx.h` and compile with one backend wrapper (`uartzx_next.asm` or `uartzx_divmmc.asm`):
+
+```sh
+# ZX Spectrum Next (zsdcc, IY-free) or sccz80 (-clib=new)
+zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/bindings/z88dk \
+    main.c UartZX/bindings/z88dk/uartzx_next.asm -o app -create-app
+
+# Classic Spectrum with divMMC / ZX-Uno
+zcc +zx -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/bindings/z88dk \
+    main.c UartZX/bindings/z88dk/uartzx_divmmc.asm -o app -create-app
+```
+
+See [bindings/z88dk/README.md](bindings/z88dk/README.md) for the C API, aligned 256-byte ring setup, and custom wrapper trimming.
 
 ### Minimal compatible selections
 
-For divMMC / ZX-Uno:
+For **divMMC / ZX-Uno**:
 
 ```asm
     include "UartZX/src/divmmc_core.inc"
     include "UartZX/src/divmmc_vars.inc"
 ```
 
-For Next, including the mandatory 115200 initialization table and setter:
+For **ZX Spectrum Next** (includes the mandatory `115200` table and `uart_set_baud`):
 
 ```asm
     include "UartZX/src/next_core.inc"
     include "UartZX/src/next_vars.inc"
 ```
 
-For AY:
+For **AY-3-8912**:
 
 ```asm
     include "UartZX/src/ay_core.inc"
     include "UartZX/src/ay_vars.inc"
 ```
 
-For a divMMC consumer passing the byte in L, select `divmmc_fast.inc`
-instead. `uart_write_fast` preserves E/HL, clobbers AF/BC/D, uses no internal
-stack, and sends in 143 T-states with TX ready. Supply `uart_tx_fail` as an
-assembly-time destination, or include `divmmc_tx_fail.inc` for the default
-state-1 latch. With that default, `divmmc_fast_open.inc` followed directly by
-`divmmc_tx_fail.inc` is 3 B smaller: the core runs into the destination
-instead of jumping to it. Add `divmmc_write.inc` only when the A-input, register-preserving
-`uart_write` API or the generic send helpers are needed. The existing
-`divmmc_core.inc` and `divmmc.inc` include both leaves automatically.
-The complete [Classic example](examples/classic_uart.inc) uses the application's
-failure handler directly: **88 B code including initialization**, the existing
-shared state byte, **zero internal TX stack and 143 T-states per ready send**.
+- **Minimal Classic fast TX (L-input):** use `divmmc_fast.inc` (`uart_write_fast`: preserves `E`/`HL`, `0 B` internal TX stack, `143 T` per ready byte; see [examples/classic_uart.inc](examples/classic_uart.inc), `88 B` total). Add `divmmc_try_write_fast.inc` for interleaved RX/TX ([flag contract](docs/integration.md#interleaving-divmmc--zx-uno-rx-and-tx)).
+- **Do not mix** a full backend (`<backend>.inc`) with optional leaves it already includes.
 
-For interleaved RX/TX, add `divmmc_try_write_fast.inc` to the selected divMMC
-driver. `uart_try_write_fast` takes the byte in L. Carry clear means accepted.
-On carry set, Z means a previous failure and NZ means TX busy. On busy,
-the sign flag reports whether RX had a byte waiting. A sole reader with buffer
-space can take that byte with `uart_read_sampled` using the returned BC.
-Keep L for retry within the application's deadline.
-See the [flag contract and read preconditions](docs/integration.md#interleaving-divmmc--zx-uno-rx-and-tx).
+---
 
-Do not combine a full backend include with code it already includes. Optional leaves
-normally follow the core. The full AY include places `ay_init_keep_mixer.inc`
-before `ay_core.inc`.
+## API and costs
+
+Every backend exposes the same portable core (exact register contracts and T-states live in each `_core.inc` header and [docs/design.md](docs/design.md)):
+
+| Routine | In | Out |
+|---|---|---|
+| `uart_init` | — | Driver ready, latches cleared |
+| `uart_read` | — | `CF=1, A=byte`, or `CF=0`: empty or blocked by RX error |
+| `uart_read_raw` | — | Reads bypassing prior RX errors while still latching new ones |
+| `uart_ready` | — | `CF=1` when `uart_read` has a byte waiting (non-destructive) |
+| `uart_write` | `A=byte` | `CF=0` sent, `CF=1` failed; preserves `A, BC, DE, HL` |
+| `uart_flush` | — | Discards pending input and clears RX errors on success (`CF=1` if timed out) |
+| `uart_read_block` | `HL=buf, B=room` | `HL=next, D=room left, CF=1` if full |
+| `uart_write_string` (`send.inc`) | `HL=NUL text` | `CF=1, HL` at unsent byte on failure |
+| `uart_write_block` (`send.inc`) | `HL=data, BC=len` | `CF=1, HL, BC` at unsent byte on failure |
 
 ### Optional costs
 
-Each row gives the additional code/read-only bytes and adds **zero state**.
-Both AY entry points inline the pin preload to stay below 200 T-states.
-Constants emit no bytes. The linker does not prune functions inside a selected object.
+Each optional code leaf adds the bytes below and **0 B** of extra RAM unless noted (`ring256_vars.inc` adds `3 B` plus an app-owned page-aligned `256 B` buffer). Constants emit no bytes.
 
-| Include / entry | divMMC | Next | AY |
+| Include / entry point | divMMC | Next | AY | Purpose |
+|---|---:|---:|---:|---|
+| `divmmc_write.inc` / `uart_write` | `12 B` | — | — | A-input register-preserving wrapper over `uart_write_fast` |
+| `divmmc_tx_fail.inc` / `uart_tx_fail` | `7 B` | — | — | Default `uart_tx_failed = 1` latch |
+| `divmmc_try_write_fast.inc` / `uart_try_write_fast` | `25 B` | — | — | Non-blocking single-sample TX + pending-RX hint |
+| `<backend>_ready.inc` / `uart_ready` | `12 B` | `19 B` | `11 B` | Non-destructive RX availability check |
+| `<backend>_flush.inc` / `uart_flush` | `12 B` | `51 B` | `38 B` | Full input flush + RX error recovery |
+| `<backend>_read_block.inc` / `uart_read_block` | `55 B` | `44 B` | `11 B` | Bounded block RX |
+| `send.inc` (`send_string` `10 B` + `send_block` `14 B`) | `24 B` | `24 B` | `24 B` | Portable string and block TX |
+| `ring256.inc` + `ring256_vars.inc` | `134 B + 3 B` | `134 B + 3 B` | — | 255-byte non-blocking ring (`init/clear/used/free/push/pop/drain`) |
+| `next_ring256_fast.inc` / `uart_ring_drain_fast` | — | `72 B` | — | Fast contiguous-span FIFO-to-ring drain |
+| `next_dma_block.inc` / `uart_dma_read_block` | — | `123 B` | — | `zxnDMA` RX bursts (`384 B` when `RX_NEAR_FULL`; RX-only) |
+| `next_im2_ring.inc` / `uart_im2_*` | — | `93 B` | — | Hardware IM2 UART0 RX ring ISR with Early-RETI (`core >= 3.02.00`) |
+| `next_read_block_now.inc` / `uart_read_block_now` | — | `29 B` | — | Drains up to `B` bytes, returns on first empty FIFO |
+| `next_write_block.inc` / `uart_write_block_fast` | — | `49 B` | — | Fast CPU block TX (`72 T/byte` before Next wait states) |
+| `next_try_write.inc` / `uart_try_write` | — | `32 B` | — | Non-blocking single TX probe |
+| `next_flush_budget.inc` / `uart_flush_budget` | — | `51 B` | — | Sample-budgeted recovery flush |
+| `next_tx_idle.inc` / `uart_tx_idle` | — | `20 B` | — | Queries TX shift-register completion |
+| `next_reset.inc` / `uart_esp_reset_*` | — | `23 B` | — | IFF-preserving ESP reset assert/release |
+| `next_esp_reset.inc` | — | `31 B` | — | Legacy frame-wait ESP reset |
+| `next_flow.inc` / `uart_flow_enable`, `_disable` | — | `32 B` | — | Hardware RTS/CTS toggle (after board/core check) |
+| `next_baud_khz.inc` | — | `32 B` | — | Effective ESP `AT+UART_CUR` rates indexed by `NextReg 0x11 & 7` |
+| `next_baud_*.inc` (`9600`/`57600`/`230400`/`1152000`/`2000000`) | — | `16 B` each | — | Optional baud divisor tables (`115200` is in `next_core.inc`) |
+| `ay_init_keep_mixer.inc` / `uart_init_keep_mixer` | — | — | `43 B` | Keeps AY tone/noise bits intact |
+| `ay_speed.inc` / `uart_esp_set_9600` | — | — | `350 B` | Persistently sets ESP flash baud to `9600,8,1,0,2` |
+
+| Configuration total (code + state) | divMMC | Next | AY |
 |---|---:|---:|---:|
-| `divmmc_write.inc` / compatible A-input `uart_write` | 12 B | — | — |
-| `divmmc_tx_fail.inc` / default first-failure destination | 7 B | — | — |
-| `divmmc_try_write_fast.inc` / one L-input TX attempt | 25 B | — | — |
-| `<backend>_ready.inc` / `uart_ready` | 12 B | 19 B | 11 B |
-| `<backend>_flush.inc` / `uart_flush` | 12 B | 51 B | 38 B |
-| `<backend>_read_block.inc` / `uart_read_block` | 55 B | 44 B | 11 B |
-| `next_read_block_now.inc` / `uart_read_block_now` | — | 29 B | — |
-| `send_string.inc` / `uart_write_string` | 10 B | 10 B | 10 B |
-| `send_block.inc` / `uart_write_block` | 14 B | 14 B | 14 B |
-| `send.inc` / both send helpers | 24 B | 24 B | 24 B |
-| `next_reset.inc` / `uart_esp_reset_assert`, `uart_esp_reset_release` | — | 23 B | — |
-| `next_esp_reset.inc` / legacy frame-wait reset, including `next_reset.inc` | — | 31 B | — |
-| Each `next_baud_*.inc` optional table | — | 16 B | — |
-| `next_write_block.inc` / `uart_write_block_fast` | — | 49 B | — |
-| `next_try_write.inc` / `uart_try_write` | — | 32 B | — |
-| `next_flush_budget.inc` / `uart_flush_budget` | — | 51 B | — |
-| `next_tx_idle.inc` / `uart_tx_idle` | — | 20 B | — |
-| `next_baud_khz.inc` / both fast-mode effective-rate tables | — | 32 B | — |
-| `next_flow.inc` / `uart_flow_enable`, `uart_flow_disable` | — | 32 B | — |
-| `ay_init_keep_mixer.inc` / `uart_init_keep_mixer` | — | — | 43 B |
-| `ay_speed.inc` / persistent ESP rate change | — | — | 350 B |
+| Minimal compatible duplex core | `77 + 1 B` | `209 + 2 B` | `332 + 3 B` |
+| Compatible full include (`<backend>.inc`) | `156 + 1 B` | `354 + 2 B` | `435 + 3 B` |
+| Full + `send.inc` + all optional leaves/tables/speed | `205 + 1 B` | `703 + 2 B` (polling core) | `809 + 3 B` |
 
-`uart_set_baud` and `uart_baud_115200` stay in the Next core: `uart_init`
-uses both. Omitting the other baud tables removes all their bytes. The AY
-second-byte cache and error byte, Next RX error byte, and hardware-backend
-TX failure byte are required by the duplex core, not by optional helpers.
+### Backend contracts and limits
 
-| Configuration | divMMC code + state | Next code + state | AY code + state |
-|---|---:|---:|---:|
-| Minimal compatible duplex core | 77 + 1 B | 209 + 2 B | 332 + 3 B |
-| Compatible full include | 156 + 1 B | 354 + 2 B | 435 + 3 B |
-| Optional duplex flow selection | — | 392 + 2 B | — |
-| Full + both send helpers + all applicable optional leaves/tables/speed | 205 + 1 B | 703 + 2 B | 809 + 3 B |
+- **Source portability:** `src/` uses only shared `sjasmplus` and `z88dk-z80asm` syntax (no local labels, macros, sections, or `#` hex). No routine uses `IX` or `IY`; only AY uses `EXX`/`AF'`.
+- **divMMC / ZX-Uno:** 1-byte RX buffer; ESP **must** have CTS enabled (`AT+UART_CUR=115200,8,1,0,2`). ISRs touching `#FC3B` must restore the previous index.
+- **ZX Spectrum Next:** RX framing/overflow errors halt `uart_read` until `uart_flush`/`uart_flush_budget` succeeds (`2048` quiet empty samples). `uart_write_block` does not service RX while sending — follow [docs/integration.md#simultaneous-next-rx-and-tx](docs/integration.md#simultaneous-next-rx-and-tx) or negotiate RTS/CTS ([examples/next_flow_uart.inc](examples/next_flow_uart.inc)).
+- **Next hardware constraints (`core 3.02.04` verified):**
+  - **No `zxnDMA` TX:** DMA writes to port `0x133B` re-transmit stale TX FIFO BRAM contents; always use `uart_write_block_fast` (or `uart_write`).
+  - **Hardware IM2 Early-RETI:** `next_im2_ring.inc` calls `RETI` (`uart_im2_early_reti`) under `DI` before draining so `im2_int_req` clears without a 2 Mbaud blind window. Because Early-RETI releases `o_dma_int` for any `NextReg 0xCE`-interruptible `zxnDMA` copy (including mem-to-mem), bound DMA bursts to the RX FIFO margin without flow control and never mix UART0 IM2 with UART0 DMA. Under `DI`, enable `NextReg 0xC6` *before* draining residual FIFO bytes, then check both `CF=1` (ring full) and `uart_rx_errors != 0` before retrying.
+- **AY-3-8912:** runs with interrupts disabled and returns with `EI`. Put code and stack in uncontended RAM.
 
-AY initialization takes 181 T-states with `uart_init` and 193 with
-`uart_init_keep_mixer`. On an empty, error-free Next FIFO, `uart_flush`
-takes 106565 T-states and `uart_flush_budget` takes 159777 with DE=2048.
+---
 
-The full Next reset shares assert/release controls that preserve IFF; the
-minimal core omits those 31 bytes entirely. divMMC's shared fast core is 61 B
-with an application failure destination, 68 B with the default one behind its
-jump, or 65 B when `divmmc_fast_open.inc` runs straight into it; the
-compatible A adapter adds 12 B and makes A-input TX 228 T-states with TX
-ready, against 143 for the L entry. Next read is 62/96 T-states empty/byte,
-raw read takes 40/74, and `uart_write` takes 128 with room in the FIFO.
-AY write is 4227 T-states, 370 per bit. AY read takes 5483 with a byte
-and 13738 on timeout. These model costs exclude physical contention and Next wait states.
+## Troubleshooting
 
-The size pass at `79a94b1` on 2026-11-22 left entry
-points, register contracts, state and every port access as they were.
-`tools/compare_ports.py` checks that: it runs the drivers of a Git revision
-and of the working tree side by side on the same random inputs and compares
-ports, values and order, and on the AY the T-state of each access as well.
-At revision `79a94b1`, `python tools/compare_ports.py c608493 all --cases 20000` repeats the
-comparison with the code before the pass; `--bitdelay 25` and `--bitdelay 54`
-cover the other bit delays the source names. What the test suite checks on
-every run is narrower: the sizes, the Next and divMMC costs above, the 370
-T-states of every AY bit sent and the T-state of each port access of one
-two-byte AY read. In the size pass, three exits that ran once or after a failure (`uart_esp_reset_release`, a refused
-`uart_try_write`, an AY byte with a bad stop bit) took 10 to 12 T-states
-more.
+- **Reads stall permanently after burst traffic on Next:** an RX overflow or framing error is latched in `uart_rx_errors`. Call `uart_flush` or `uart_flush_budget` (or `uart_init`) — `uart_read` intentionally blocks damaged streams until cleared.
+- **DMA TX sends garbage or repeats previous packets on Next:** real `3.02.04` silicon limitation on `zxnDMA -> 0x133B`. Replace DMA TX with `uart_write_block_fast` or `uart_write`.
+- **Hardware IM2 stops firing after the first packet or hangs on re-arm:** ensure `NextReg 0xC6` is enabled *before* draining residual FIFO bytes, never replace `uart_im2_early_reti`, and check both `uart_rx_errors != 0` (mask RX and run `uart_flush`) and ring-full `CF=1` when re-arming.
+- **TX appears ready or garbage bytes arrive on 48K Classic (`divMMC`):** an unattached `#FC3B`/`#FD3B` bus floats screen/attribute bytes. Bound startup waits and require a complete reply line (`OK\r\n`).
+- **Corrupted 9600-baud frames on AY:** ensure interrupts were not holding off reads, stack/code are in uncontended memory, and the ESP has already been configured for `9600,8,1,0,2` (note `uart_esp_set_9600` writes ESP flash persistently).
 
-[Integration and SpecTalkZX adoption](docs/integration.md) covers fast L-input
-and compatible A-input selection, before/after measurements, shared TX state,
-application-owned RX recovery, concurrent Next traffic, reset waits and the
-limits of these measurements.
+---
 
-## Rules of the source
+## Testing and hardware verification
 
-- Every driver is Z80 assembly. No driver logic is written in C.
-- One source for both assemblers. `src/` uses only the syntax sjasmplus and
-  z88dk-z80asm share: global labels, `EQU`, `0x` literals, `defb`/`defw`. No
-  local labels, macros, modules, sections or `#` literals.
-- No routine uses IX or IY. Only the AY backend uses the alternate
-  registers, and its header says where.
+Run the full automated suite (`sjasmplus`, `z88dk-z80asm`, and Python `z80==1.2.0` required; `zcc` for C bindings):
 
-## Tests
-
-The [one-launch divTIESUS comparison](docs/divmmc-ab.md) measures separate and
-interleaved RX/TX on a 3.5 MHz Spectrum and checks both byte streams.
-For an unattended Next hardware run, see [the telemetry probe](docs/next-probe.md).
-Its [block-driver comparison](docs/next-probe.md#old-and-new-block-drivers) measures
-old and new RX/TX throughput and checks every byte on one Next in a single launch.
-It builds a standalone NEX and collects run-matched RX/TX results over TCP.
-Its `--soak` build runs sustained duplex traffic at both rates, recording
-errors, exact payload checks, byte totals and receive/transmit overlap.
-The [one-launch battery](docs/next-batch.md) combines clock/load combinations,
-recovery checks and a two-hour endurance run in one unattended execution.
-The completed hardware run passed 44/44 cases; the report records its exact
-workload, injected faults, transferred bytes and coverage limits.
-
-```
+```sh
 python -m unittest discover tests
 ```
 
-Needs `sjasmplus` and `z88dk-z80asm` on the PATH and the Python `z80`
-package (`pip install z80==1.2.0`). Last checked with sjasmplus 1.23.1 and
-z88dk-z80asm build 24860-762578732c-20260630.
+Hardware verification reports and probes:
+- [divMMC hardware A/B comparison](docs/divmmc-ab.md) (`48` vs `95` frames at `3.5 MHz`).
+- [Next telemetry probe](docs/next-probe.md) and [one-launch Next battery](docs/next-batch.md) (`44/44` cases + `5 min` duplex soak at `115200` and `2 Mbaud`).
+- [CHANGELOG.md](CHANGELOG.md) for revision-by-revision measurements, including Phase 2/3 Next `3.02.04` runs (`80.0 KiB/s` `ring256`, `zxnDMA` RX, Early-RETI IM2 `3/3`).
 
-- `test_assembly.py`: both assemblers produce the same bytes for each
-  backend.
-- `test_divmmc.py`, `test_next.py`: each driver runs on a Z80 emulator
-  against a UART model built from the HDL of its hardware. They check the
-  register contract, T-state costs, the failure latches, error handling, and
-  that no byte is written to a busy or full transmitter.
-- `test_readme.py`: the full examples assemble and run, the z88dk one with
-  code and state linked to separate addresses; all three minimal selections
-  assemble with both tools.
-- `test_modularity.py`: minimal/full configurations and independent optional
-  leaves assemble with both tools and link from separate application/driver
-  objects; emitted code, BSS size, omitted labels and mandatory safety are checked.
-- `test_classic.py`: complete 88-byte Classic specimen and optional compatible
-  A adapter assembled with both tools, with separate-object z88dk links. Real
-  instructions check the 143/228 T-state paths, E/HL and compatible register
-  contracts, carry, IFF, alternate registers, stack, one shared-state read,
-  256-poll timeout, absent UART, effects once, states 1/2, partial strings and
-  blocks, inline SNTP's E lifetime, and ten frame waits plus 512 startup reads.
-- `test_next.py` also reproduces RX overflow with input already pending and
-  exercises a bounded consumer schedule under simultaneous RX/TX.
-- `test_ay.py`: the AY driver against a model of the AY port and an ESP at
-  9600 baud. Every bit sent is decoded and every bit received is sampled in
-  emulated T-states, at the 48K and 128K clocks and with the ESP 2.5 % off.
-- `test_compare_ports.py`: `tools/compare_ports.py` finds no difference
-  between a tree and itself, and reports a driver with one poll less.
-- `test_probe_cpu.py`, `test_probe_host.py`: the hardware probe's complete AT
-  sequence, bounded reads, matrix/board selection and payloads on the CPU;
-  fragmented TCP reports, run tokens, corruption and incomplete runs on the host.
+---
 
-## Repository layout
+## Repository layout and origins
 
-- `src/`: the drivers.
-- `docs/design.md`: the shared contract and, per backend, the hardware model
-  and the ledger of what was taken from each application driver.
-- `docs/integration.md`: modular costs, ownership and SpecTalkZX adoption.
-- `examples/classic_uart.inc`: minimal Classic module with shared failure handling.
-- `docs/baseline-review.md`: the comparison of the application drivers.
-- `docs/sources.md`: which versions of which programs were compared.
-- `tests/`: assembly and emulation checks.
-- `tools/compare_ports.py`: compares the drivers of two revisions access by
-  access; `tools/next_probe.py` builds and collects the hardware probe.
+| Path | Role |
+|---|---|
+| `src/` | Z80 driver cores, optional leaves, baud tables, and `*_vars.inc` state files |
+| [bindings/z88dk/](bindings/z88dk/README.md) | `uartzx.h` and `uartzx_next.asm` / `uartzx_divmmc.asm` wrappers (`sccz80`, `zsdcc`) |
+| `examples/` | [classic_uart.inc](examples/classic_uart.inc), [divmmc_duplex.inc](examples/divmmc_duplex.inc), [next_flow_uart.inc](examples/next_flow_uart.inc), [game_frame_loop.inc](examples/game_frame_loop.inc), [receive_once.inc](examples/receive_once.inc), probe sources |
+| `docs/` | [design.md](docs/design.md), [integration.md](docs/integration.md), [dependency-integration.md](docs/dependency-integration.md), [baseline-review.md](docs/baseline-review.md), [sources.md](docs/sources.md), [external-comparisons.md](docs/external-comparisons.md), hardware reports |
+| `tools/` | `compare_ports.py` (T-state/port regression checker), `next_probe.py` (NEX telemetry runner) |
+| `tests/` | Assembly parity, hardware HDL emulation, C bindings, modularity, and README checks (`185` tests) |
+| [CHANGELOG.md](CHANGELOG.md) | Release and unreleased hardware/driver history |
 
-## Licence
+UartZX consolidates the UART drivers from [NetManZX](https://github.com/IgnacioMonge/NetManZX) (derived from Alex Nihirash's [netman-zx](https://github.com/nihirash/netman-zx)), [BridgeZX](https://github.com/IgnacioMonge/BridgeZX), [SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx), [BitStream](https://github.com/IgnacioMonge/BitStream), and NetChessZX, verified against the published HDL of [ZX-Uno](https://github.com/mcleod-ideafix/zxuno_spectrum_core), [divTIESUS](https://github.com/anarsoul/divtiesus_maple), and [ZX Spectrum Next](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA).
 
-[MIT](LICENSE): use it, change it and ship it in anything, keeping the
-copyright notice.
+---
 
-One exception to check before relying on that: the timed receive code in
-`src/ay_core.inc` comes from
-[netman-zx](https://github.com/nihirash/netman-zx) by Alex Nihirash, through
-NetManZX. Its loops that wait for a start bit, confirm it and wait for a
-second byte are still almost unchanged. The loops that send and sample the
-bits were rewritten here on 2026-11-22 as shorter code, but they reproduce
-the original timing T-state for T-state, so they remain derived from it.
-netman-zx publishes no licence: on 2026-11-16 it had no licence
-file, and its latest commit, `9cd6173`, is the one compared here. No licence
-or permission from its author for that code is recorded in this
-repository.
+## License
+
+[MIT](LICENSE): use, modify, and ship in commercial or open-source projects while keeping the copyright notice.
+
+One exception to check before relying on that: the timed receive code in `src/ay_core.inc` comes from [netman-zx](https://github.com/nihirash/netman-zx) by Alex Nihirash, through NetManZX. Its loops that wait for a start bit, confirm it, and wait for a second byte remain largely unchanged, and the send/sample loops rewritten on 2026-11-22 preserve its exact T-state timing and remain derived from it. `netman-zx` publishes no licence file (checked 2026-11-16 at commit `9cd6173`), and no licence or permission from its author for that code is recorded in this repository.
