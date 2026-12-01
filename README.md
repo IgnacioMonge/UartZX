@@ -240,9 +240,11 @@ shared state byte, **zero internal TX stack and 143 T-states per ready send**.
 
 For interleaved RX/TX, add `divmmc_try_write_fast.inc` to the selected divMMC
 driver. `uart_try_write_fast` takes the byte in L. Carry clear means accepted.
-On carry set, a zero `uart_tx_failed` means busy: keep the byte, service RX
-when there is buffer space, and retry within the application's deadline.
-A nonzero latch reports a previous failure. See the [bounded duplex example](examples/divmmc_duplex.inc).
+On carry set, Z means a previous failure and NZ means TX busy. On busy,
+the sign flag reports whether RX had a byte waiting. A sole reader with buffer
+space can take that byte with `uart_read_sampled` using the returned BC.
+Keep L for retry within the application's deadline.
+See the [flag contract and read preconditions](docs/integration.md#interleaving-divmmc--zx-uno-rx-and-tx).
 
 Do not combine a full backend include with code it already includes. Optional leaves
 normally follow the core. The full AY include places `ay_init_keep_mixer.inc`
@@ -258,7 +260,7 @@ Constants emit no bytes. The linker does not prune functions inside a selected o
 |---|---:|---:|---:|
 | `divmmc_write.inc` / compatible A-input `uart_write` | 12 B | — | — |
 | `divmmc_tx_fail.inc` / default first-failure destination | 7 B | — | — |
-| `divmmc_try_write_fast.inc` / one L-input TX attempt | 23 B | — | — |
+| `divmmc_try_write_fast.inc` / one L-input TX attempt | 25 B | — | — |
 | `<backend>_ready.inc` / `uart_ready` | 12 B | 19 B | 11 B |
 | `<backend>_flush.inc` / `uart_flush` | 12 B | 51 B | 38 B |
 | `<backend>_read_block.inc` / `uart_read_block` | 55 B | 44 B | 11 B |
@@ -288,7 +290,7 @@ TX failure byte are required by the duplex core, not by optional helpers.
 | Minimal compatible duplex core | 77 + 1 B | 204 + 2 B | 332 + 3 B |
 | Compatible full include | 156 + 1 B | 349 + 2 B | 435 + 3 B |
 | Optional duplex flow selection | — | 387 + 2 B | — |
-| Full + both send helpers + all applicable optional leaves/tables/speed | 203 + 1 B | 698 + 2 B | 809 + 3 B |
+| Full + both send helpers + all applicable optional leaves/tables/speed | 205 + 1 B | 698 + 2 B | 809 + 3 B |
 
 AY initialization takes 181 T-states with `uart_init` and 193 with
 `uart_init_keep_mixer`. On an empty, error-free Next FIFO, `uart_flush`

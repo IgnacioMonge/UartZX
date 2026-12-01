@@ -14,10 +14,10 @@ from ay_model import AyUart
 BSS = 0xC000
 CORE = {"divmmc": 77, "next": 204, "ay": 332}
 COMPLETE = {"divmmc": 156, "next": 349, "ay": 435}
-ALL = {"divmmc": 203, "next": 698, "ay": 809}
+ALL = {"divmmc": 205, "next": 698, "ay": 809}
 STATE = {"divmmc": 1, "next": 2, "ay": 3}
 LEAVES = {
-    "divmmc": {"ready": 12, "flush": 12, "read_block": 55, "try_write_fast": 23},
+    "divmmc": {"ready": 12, "flush": 12, "read_block": 55, "try_write_fast": 25},
     "next": {"ready": 19, "flush": 51, "read_block": 44, "reset": 23,
              "esp_reset": 31, "baud_9600": 16, "try_write": 32, "flush_budget": 51,
              "tx_idle": 20, "baud_khz": 32, "flow": 32, "read_block_now": 29},

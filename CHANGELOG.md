@@ -17,8 +17,10 @@ from its first release.
   [Hardware result](docs/divmmc-ab.md#hardware-result-2026-12-01)
 
 - Optional divMMC / ZX-Uno `uart_try_write_fast` attempts an L-input send
-  with one status sample. A busy UART leaves the byte available for retry
-  and preserves the TX failure latch. The 23-byte include uses existing RAM.
+  with one status sample. Its flags distinguish a previous failure from a busy
+  UART and report pending RX on busy. A sole reader with room can take the
+  held byte via `uart_read_sampled` without another status sample. The 25-byte
+  include uses existing RAM and preserves the TX failure latch.
   A bounded duplex example services RX between attempts and respects buffer
   capacity. Tests cover port accesses, failure states, retries and both assemblers.
 - Optional Next `uart_read_block_now` returns on the first empty RX sample, so

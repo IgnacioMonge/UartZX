@@ -124,7 +124,7 @@ options, indirect calls or preprocessor feature combinations.
 | `divmmc_fast.inc` | The same, closed with `jp uart_tx_fail` | 61 B |
 | `divmmc_tx_fail.inc` | Default `uart_tx_fail`: latch 1, CF=1 | 7 B |
 | `divmmc_write.inc` | `uart_write` (A), preserves A/BC/DE/HL | 12 B |
-| `divmmc_try_write_fast.inc` | `uart_try_write_fast` (L), one TX attempt, preserves DE/HL | 23 B |
+| `divmmc_try_write_fast.inc` | `uart_try_write_fast` (L), one TX attempt, reports pending RX when busy | 25 B |
 | `divmmc_core.inc` | Open core, default destination and A adapter, same existing API | 77 B |
 | `divmmc.inc` | Compatible core + ready/flush/read-block | 156 B |
 
@@ -212,10 +212,25 @@ The compatible A wrapper has the same checks and preserves A/BC/DE/HL.
 ## Interleaving divMMC / ZX-Uno RX and TX
 
 Include `divmmc_try_write_fast.inc` after the fast or compatible driver. With
-the open core, place its failure destination first. With L = byte,
-`uart_try_write_fast` takes 137 T-states to accept
-it, 102 to report busy, or 32 to reject it on a pre-existing TX failure. Only
-AF and BC are scratch. It samples status at most once and never consumes RX.
+the open core, place its failure destination first. Pass the TX byte in L.
+`uart_try_write_fast` preserves DE/HL, IX/IY, alternate registers, IFF and
+the failure latch. Test the returned flags before any instruction that changes them.
+
+| Result | Flags | UART activity | T-states |
+|---|---|---|---:|
+| TX accepted | NC | One status sample and one data write | 136 |
+| TX busy, RX empty | C, NZ, P (S=0) | One status sample | 97 |
+| TX busy, RX pending | C, NZ, M (S=1) | One status sample | 97 |
+| Previous TX failure | C, Z | No I/O | 47 |
+
+On busy, BC holds `ZXUNO_REG` (0xFD3B) and L still holds the unsent byte.
+If RX was pending, reserve a destination before consuming it. With exclusive
+RX access, call `uart_read_sampled` with that BC (reload it if needed).
+This entry in the existing scalar reader selects the data register and returns
+the held byte in A, preserving DE/HL and the incoming carry. It issues no
+status read and adds no code bytes. Use `uart_read` for a fresh readiness check
+if another reader or initialization could have consumed the byte. When there
+is no room, leave the byte held for CTS and keep the TX retry budget bounded.
 
 The [duplex example](../examples/divmmc_duplex.inc) sends from HL/B while
 storing received bytes at DE/C. B is the pending TX length and C is the free

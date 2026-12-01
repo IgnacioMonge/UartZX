@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from harness import ORG, ROOT, STACK, Driver, assemble, sjasmplus, source, z80asm
-from test_divmmc import ZxUnoUart
+from test_divmmc import FRAME, ZxUnoUart
 
 EXAMPLE = ROOT / "examples/classic_uart.inc"
 EFFECTS = """
@@ -246,10 +246,12 @@ class Classic(unittest.TestCase):
             with self.subTest(iff=iff):
                 d, uart = self.driver(duplex=True, busy=1)
                 uart.feed(b"Q")
-                for busy, cycles in ((True, 102), (False, 137)):
+                for busy, cycles in ((True, 97), (False, 136)):
                     previous_io, previous_status = d.io, uart.status_reads
                     took = self.invoke(d, "uart_try_write_fast", byte=0x80, iff=iff)
                     self.assertEqual((took, d.carry, d.m.de), (cycles, busy, 0x22E7))
+                    if busy:
+                        self.assertEqual((d.m.f & 0xC0, d.m.bc), (0x80, 0xFD3B))
                     self.assertEqual(uart.status_reads - previous_status, 1)
                     self.assertEqual(d.io - previous_io, 2 if busy else 4)
                     self.assertEqual((uart.sent, uart.data_reads), (b"" if busy else bytes([0x80]), 0))
@@ -258,12 +260,34 @@ class Classic(unittest.TestCase):
                 d.call("uart_read")
                 self.assertEqual((d.carry, d.m.a, uart.errors), (True, ord("Q"), []))
 
+    def test_try_write_fast_busy_hint_then_read_without_repoll(self):
+        d, uart = self.driver(duplex=True, block_at=0)
+        d.call("uart_try_write_fast", l=0x5A)
+        self.assertEqual((d.carry, d.m.f & 0xC0, d.m.bc), (True, 0, 0xFD3B))
+        uart.feed(b"\x00\xa5")
+        for expected, carry in ((0x00, 0), (0xA5, 1)):
+            for _ in range(2):  # Leave the held byte alone until a slot is available.
+                d.call("uart_try_write_fast")
+                self.assertEqual(
+                    (d.carry, d.m.f & 0xC0, uart.waiting), (True, 0x80, expected)
+                )
+            samples = uart.status_reads
+            d.call("uart_read_sampled", f=carry, de=0x1234, hl=0x345A)
+            self.assertEqual((d.m.a, d.m.de, d.m.hl), (expected, 0x1234, 0x345A))
+            self.assertEqual((uart.status_reads, d.carry), (samples, carry))
+            d.elapsed += FRAME  # one serial frame before the next byte
+        self.assertEqual((uart.sent, uart.data_reads, uart.errors), (b"", 2, []))
+        uart.block_at = None
+        d.call("uart_try_write_fast")
+        self.assertEqual((d.carry, uart.sent, uart.data_reads), (False, b"Z", 2))
+
     def test_try_write_fast_rejects_latched_states_without_io(self):
-        for state in (1, 2, 0xFF):
+        for state in (1, 2, 0x80, 0xFF):
             d, uart = self.driver(duplex=True)
             d.m.memory[d.symbols["_uart_tx_failed"]] = state
             took = self.invoke(d, "uart_try_write_fast", byte=0, flags=0)
-            self.assertEqual((took, d.carry, d.m.de, d.io), (32, True, 0x22E7, 0))
+            self.assertEqual((took, d.carry, d.m.de, d.io), (47, True, 0x22E7, 0))
+            self.assertTrue(d.m.f & 0x40)  # Z identifies a latched failure.
             self.assertEqual((d.byte("_uart_tx_failed"), d.state_reads, d.failures), (state, 1, 0))
 
     def test_duplex_full_length_streams(self):

@@ -39,6 +39,7 @@ uart_read:
     in a, (c)
     add a, a                    ; RX-ready -> CF
     ret nc
+uart_read_sampled:              ; held byte confirmed, sole RX reader, BC=ZXUNO_REG
     dec b
     ld a, UART_DATA_REG
     out (c), a
@@ -52,7 +53,7 @@ uart_write_send:
     out (c), a
     inc b
     out (c), l
-    ret                         ; the not-busy AND cleared CF
+    ret                         ; CF stays clear from the TX-ready check
 
 uart_write_fast:
     ld a, (uart_tx_failed)
