@@ -321,6 +321,7 @@ class NextPhase3(unittest.TestCase):
                 self.prev_avail = True
                 self.events = []
                 self.inject_after_first_read = False
+                self.inject_on_empty_poll = False
 
             def step_edge(self):
                 avail = len(self.fifo) > 0
@@ -337,6 +338,13 @@ class NextPhase3(unittest.TestCase):
                         self.inject_after_first_read = False
                         self.fifo.append((0x5A, False))
                     self.step_edge()
+                elif port == 0x133B and (val & 0x01) == 0:
+                    self.events.append(("fifo_empty_poll", 0))
+                    if self.inject_on_empty_poll:
+                        # Byte arrives in the ISR epilogue right after drain observes empty FIFO.
+                        self.inject_on_empty_poll = False
+                        self.fifo.append((0x5B, False))
+                        self.step_edge()
                 return val
 
         parts = ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
@@ -349,6 +357,7 @@ class NextPhase3(unittest.TestCase):
                 d.call("uart_ring_init", a=RING_PAGE)
                 uart.fifo.append((0x41, False))
                 uart.inject_after_first_read = True
+                uart.inject_on_empty_poll = True
 
                 reti_states = []
 
@@ -365,14 +374,29 @@ class NextPhase3(unittest.TestCase):
                 self.assertEqual(len(reti_states), 1)
                 self.assertEqual(reti_states[0], (False, False, 1))
                 self.assertEqual(uart.events[0], ("reti", 1))
-                self.assertEqual([e[0] for e in uart.events], ["reti", "fifo_read", "fifo_read"])
-                self.assertFalse(uart.im2_int_req)
-
-                # Byte arriving after FIFO drained creates a clean 0->1 rising edge with im2_int_req=False.
-                uart.fifo.append((0x5B, False))
-                uart.step_edge()
+                self.assertEqual(
+                    [e[0] for e in uart.events],
+                    ["reti", "fifo_read", "fifo_read", "fifo_empty_poll"],
+                )
+                # Epilogue byte must stay latched for the second IRQ (not wiped by exit RETI).
                 self.assertTrue(uart.im2_int_req)
+                self.assertEqual(len(uart.fifo), 1)
                 self.assertEqual((d.m.iff1, d.m.iff2), (True, True))
+
+                # Second IRQ drains the epilogue byte cleanly and leaves FIFO/REQ idle.
+                d.call("uart_im2_rx_isr", iff1=False, iff2=start_iff2)
+                self.assertEqual(len(reti_states), 2)
+                self.assertFalse(uart.im2_int_req)
+                self.assertEqual(len(uart.fifo), 0)
+
+                got = []
+                while True:
+                    d.call("uart_ring_pop")
+                    if not d.carry:
+                        break
+                    got.append(d.m.a)
+                self.assertEqual(bytes(got), b"\x41\x5A\x5B")
+                self.assertEqual(uart.errors, [])
 
 
 if __name__ == "__main__":

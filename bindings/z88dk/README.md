@@ -71,5 +71,11 @@ not call.
   `im2_peripheral.vhd` rising-edge blind window at 2 Mbaud (hardware-verified
   on Next core `3.02.04`: 291 IRQs zero-polling paced + 47.06 KiB/s floods, 0
   errors). Under `DI`, enable `NextReg 0xC6` *before* draining residual FIFO
-  bytes (and call `uartzx_im2_disable()` if the ring fills). Do not mix UART0
-  IM2 with UART0 DMA simultaneously (`o_dma_int` releases early at Early-RETI).
+  bytes, then check both ring full (`uartzx_ring_free() == 0`, calling
+  `uartzx_im2_disable()` if full) and `uartzx_rx_errors() != 0` (drain can
+  stop with bytes still in the FIFO and `0` returned on error — mask RX via
+  `uartzx_im2_disable()` and recover via `uartzx_flush()` /
+  `uartzx_flush_budget()` before re-arming). Early-RETI releases `o_dma_int` for
+  **any** `zxnDMA` transfer interrupted via `NextReg 0xCE` (including
+  memory-to-memory copies): without RTS/CTS flow control, bound DMA bursts to
+  the RX FIFO margin, and never mix UART0 IM2 with UART0 DMA simultaneously.

@@ -9,6 +9,28 @@ from its first release.
 
 ### Added
 
+- Optional Next Hardware IM2 UART0 RX ring ISR (`src/next_im2_ring.inc`, `93 B`,
+  `0 B` extra RAM) with Early-RETI (`di; call uart_im2_early_reti` before
+  draining, exit `ei; ret`), eliminating the `im2_peripheral.vhd` rising-edge
+  blind window at 2 Mbaud while bounding `NextReg 0xCE`-interrupted `zxnDMA`
+  bursts without flow control and checking `uart_rx_errors` alongside ring
+  capacity on manual re-arm. Verified in unit tests and on a physical ZX
+  Spectrum Next (`core 3.02.04`, 2 Mbaud RTS/CTS: `4096 B` paced 50 Hz with
+  `291` IRQs / `0` rearms, `0` errors; `16384 B` floods at `47.06 KiB/s`, `0`
+  errors).
+- Optional Next `zxnDMA` RX-only burst helper (`src/next_dma_block.inc`,
+  `123 B`, `0 B` extra RAM) via `uart_dma_read_block` (`384 B` bursts when
+  `RX_NEAR_FULL` is set), verified on Next `core 3.02.04` (`16384/16384 B`, `38`
+  DMA bursts, `0` errors). `zxnDMA` TX to port `0x133B` is intentionally
+  omitted after live Next `3.02.04` hardware runs proved DMA writes re-transmit
+  stale TX FIFO BRAM contents across all timing/direction variants (use CPU
+  `uart_write_block_fast`).
+- Optional 256-byte RX ring (`src/ring256.inc`, `134 B`; `src/next_ring256_fast.inc`,
+  `72 B`; `src/ring256_vars.inc`, `3 B`), verified on Next `core 3.02.04` at
+  2 Mbaud (`16384/16384 B`, `0` errors, `80.0 KiB/s`).
+- Tested `z88dk` C bindings (`bindings/z88dk/uartzx.h`, `uartzx_next.asm`,
+  `uartzx_divmmc.asm`) verified across `sccz80`, `zsdcc_iy`, and `zsdcc_ix`.
+
 - One-launch Next block-driver comparison (`next_probe.py build --blocks`).
   The same NEX measures separate RX and TX at two UART rates with identical
   16 KiB loads. The hardware run verified all 256 KiB and showed no

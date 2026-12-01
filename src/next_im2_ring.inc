@@ -22,10 +22,15 @@
 ;     deadlocking future IRQs. Calling uart_im2_early_reti (DI; CALL ...; RETI)
 ;     BEFORE uart_ring_drain_fast clears im2_int_req and releases S_ISR->S_0
 ;     while IFF2=0 keeps IFF1=0 across T80N RETI; exiting via EI; RET leaves
-;     zero blind window. Trade-off: o_dma_int releases early at RETI, so do
-;     not mix UART0 HW IM2 with UART0 DMA simultaneously.
+;     zero blind window. Trade-off: Early-RETI releases o_dma_int for ANY
+;     zxnDMA transfer interrupted via NextReg 0xCE (including mem-to-mem
+;     copies), allowing DMA to reclaim the bus before uart_ring_drain_fast runs;
+;     without hardware flow control, bound DMA bursts to the RX FIFO margin and
+;     never mix UART0 HW IM2 with UART0 DMA simultaneously.
 ;     Callers arming or re-arming 0xC6 MUST enable 0xC6 BEFORE draining residual
-;     FIFO bytes (and call uart_im2_disable if uart_ring_drain_fast sets CF=1).
+;     FIFO bytes, then check BOTH CF=1 (call uart_im2_disable if ring full) AND
+;     uart_rx_errors!=0 (framing/overflow can leave FIFO bytes unread while
+;     returning CF=0 / A=0 -- mask RX and recover via uart_flush before retry).
 ;     If uart_ring_drain_fast fills the ring (CF=1) or sees uart_rx_errors!=0,
 ;     uart_im2_rx_isr masks NextReg 0xC6 bits 0..1 before RET so main-line code
 ;     regains CPU to drain/flush and re-arm.
