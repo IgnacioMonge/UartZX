@@ -7,6 +7,8 @@
 ; This is the code of divmmc_fast.inc without that jump, in a file of its own
 ; so that neither needs an include path; a test keeps them byte for byte
 ; alike. Change both together.
+; An interrupt handler using any ZX-Uno indexed register must restore the
+; previous 0xFC3B selection before returning.
 
 ; ZX-Uno compatible register interface. With C = 0x3B the two ports differ
 ; only in B: INC B / DEC B switch between them.

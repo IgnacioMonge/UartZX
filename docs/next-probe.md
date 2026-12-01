@@ -10,8 +10,9 @@
 stream. No Python dependencies beyond the standard library are needed on the
 host; the build needs sjasmplus on PATH.
 
-There are two builds: the short loss/backpressure matrix and `--soak`, a
-sustained duplex run. Both use the same transfer, launch and telemetry path.
+The default build runs the short loss/backpressure matrix. The same collector
+also supports the [block-driver comparison](#old-and-new-block-drivers), the
+[sustained duplex run](#sustained-duplex) and the [validation battery](next-batch.md).
 
 ## Run
 
@@ -52,6 +53,76 @@ A green border indicates successful report emission and ESP server-stop
 acknowledgment. Check the host log for the port check and individual results.
 Red indicates failure. An abort may require restarting the Next before
 returning to another application.
+
+## Old and new block drivers
+
+Build the standalone comparison once in a checkout containing commit
+`5713d54bb7542cd13a5ea8e8e3cba5bd0badd308`. The two baseline routines
+come from that Git object. The current routines come from the working tree.
+Both share the same UART core and benchmark in one `UXPROBE.NEX`.
+The manifest records the commit, the four source hashes and the NEX SHA-256.
+
+```powershell
+& 'C:/Program Files/Python311/python.exe' tools/next_probe.py build --blocks --output work/next-blocks-ab-01
+```
+
+Copy that NEX to the Next, start the collector on the PC, exit BridgeZX on
+the Next if it is running, and launch the NEX once from the file browser.
+Use the same output directory for the image and the collector.
+
+```powershell
+& 'C:/Program Files/Python311/python.exe' tools/next_probe.py collect --device next --client-root C:/dev/BridgeZXadv --output work/next-blocks-ab-01
+```
+
+The board must support RTS/CTS (NextReg 0F low nibble 2 or 3). The probe
+checks 28 MHz and 50 Hz. It runs RX and TX separately at 115200 baud and at
+the video timing's effective rate near 2 Mbaud. For each direction and rate,
+the order is **old, new, new, old**. All 16 passes use the same 16384-byte
+pattern, seed and flow settings, for a total of 256 KiB.
+
+- **RX, PC to Next.** The PC sends the entire payload in one call. The Next
+  consumes the bodies of ESP `+IPD` packets with the selected
+  `uart_read_block`, requesting up to 256 bytes without crossing a packet
+  boundary. Timing starts after the READY transmission and ends after the
+  last body byte. The Next then compares every received byte with the pattern.
+  Before each pass it fills the buffer with the complement of the expected
+  bytes so stale contents cannot hide a missed store.
+- **TX, Next to PC.** The Next generates the payload before READY. It calls
+  the selected `uart_write_block_fast` on eight 2048-byte buffers. Timing
+  includes the eight ESP send commands and ends at the final `SEND OK`.
+  The PC checks the length and compares each byte in order.
+
+The collector prints four old/new comparisons in payload B/s and the
+percentage change. Each rate uses the **total verified bytes divided by
+the total time** across the two passes for that version. The 50 Hz clock
+resolves 20 ms, so differences around one frame in an individual pass can
+come from timing alone. Wi-Fi, ESP command handling, flow control and UART
+waits all contribute to the observed rate.
+
+`summary.json` retains per-pass counts, mismatches, UART errors and elapsed
+frames. `telemetry.jsonl` retains the event stream if a run stops early.
+The collector publishes the four rates only after every pass verifies,
+the expected DONE arrives and the diagnostic listener closes.
+
+### Block comparison on 2026-12-01
+
+On a physical Next at 28 MHz and 50 Hz with RTS/CTS enabled, all 16 passes
+verified (128 KiB RX and 128 KiB TX), with zero mismatched bytes or UART
+errors. Each table entry combines two 16 KiB passes.
+
+| Direction | Baud | Baseline KiB/s | Candidate KiB/s | Baseline / candidate frames |
+|---|---:|---:|---:|---:|
+| RX | 115200 | 11.27 | 11.27 | 142 / 142 |
+| RX | 2000000 | 160.00 | 160.00 | 10 / 10 |
+| TX | 115200 | 10.74 | 10.81 | 149 / 148 |
+| TX | 2000000 | 123.08 | 114.29 | 13 / 14 |
+
+Each TX difference amounts to one 20 ms frame across the two passes.
+The library retains the baseline loops, saving 13 bytes for fast TX and 12
+for block RX relative to the candidate. A fresh comparison uses the current
+working tree, so these two source files now match the reference revision.
+The original NEX, manifest, candidate sources and telemetry are preserved
+in the local run directory `work/next-blocks-ab-01/`.
 
 ## Measurements and limits
 

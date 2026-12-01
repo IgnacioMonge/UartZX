@@ -34,10 +34,12 @@
 ;                    control, 115200 baud, clear both failure latches.
 ;                    Destroys A, BC, DE, HL.
 ;   uart_set_baud    HL = divisor table (uart_baud_115200 here, the others in
-;                    next_baud_*.inc). It only writes the divisor: change the
-;                    ESP side first and call uart_flush afterwards. Maskable IRQ
-;                    handlers may use NextRegs. An NMI must preserve selection.
-;                    Destroys A, BC, DE, HL.
+;                    next_baud_*.inc). Selects ESP and clears divisor bits
+;                    16..14 before writing the lower 14 bits. Keep ESP
+;                    selected across both divisor writes. Change the ESP side
+;                    first and call uart_flush afterwards. Maskable IRQ
+;                    handlers may use NextRegs. An NMI must preserve NextReg
+;                    selection. Destroys A, BC, DE, HL.
 ;   uart_read        CF=1 and A = byte, or CF=0: nothing waiting, or errors
 ;                    latched (uart_rx_errors is not zero). Destroys BC.
 ;                    Preserves DE, HL. 62 T-states empty, 96 with a byte.
@@ -62,7 +64,7 @@
 ;                    shows; returns at once when nothing is waiting or errors
 ;                    are latched. Out: HL = next free position, D = room
 ;                    left, CF=1 buffer full, CF=0 otherwise. Destroys A, BC,
-;                    E. About 78 T-states per byte while the FIFO has data.
+;                    E. About 73 T-states per byte while the FIFO has data.
 ;   uart_esp_reset   Hold the ESP in reset for UART_RESET_FRAMES frames. The
 ;                    same NextReg bit resets the expansion bus: a device on it
 ;                    is reset too. Needs interrupts enabled on entry and
@@ -162,7 +164,10 @@ uart_set_baud_index:
     inc hl
     ld h, (hl)
     ld l, a                     ; HL = divisor
-    ld b, UART_RX / 256         ; C is already the low byte of every port here
+    ld b, UART_SELECT / 256     ; C is already the low byte of every port here
+    ld d, UART_SELECT_ESP
+    out (c), d                  ; select ESP and clear divisor bits 16..14
+    dec b                       ; UART_RX
     and 0x7F
     out (c), a                  ; bits 6..0
     add hl, hl

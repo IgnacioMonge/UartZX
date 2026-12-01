@@ -38,9 +38,8 @@ class NextUart:
         self.select = []
         self.frame = []
         self.selected = 0  # ESP=0, Pi=1; traffic below models only the ESP
-        self.prescaler_msb = [0, 0]
+        self.divisors = [0, 0]  # 17-bit prescaler for ESP and Pi
         self.frame_registers = [0x18, 0x18]
-        self.divisor = 0
         self.fifo = deque()  # (byte, received after an error)
         self.arrivals = deque()  # (clock, byte or None for a framing error)
         self.overflow = self.framing = False
@@ -96,7 +95,7 @@ class NextUart:
                 return 0
             return self.fifo.popleft()[0]
         if port == 0x153B:
-            return (self.selected << 6) | self.prescaler_msb[self.selected]
+            return (self.selected << 6) | (self.divisors[self.selected] >> 14)
         if port == 0x163B:
             return self.frame_registers[self.selected]
         if port == 0x243B:
@@ -118,15 +117,17 @@ class NextUart:
                 start = self.tx_done[-1] if self.tx_done else self.clock()
                 self.tx_done.append(start + self.byte)
         elif port == 0x143B:
+            divisor = self.divisors[self.selected]
             if value & 0x80:
-                self.divisor = (self.divisor & 0x7F) | (value & 0x7F) << 7
+                self.divisors[self.selected] = (divisor & ~0x3F80) | ((value & 0x7F) << 7)
             else:
-                self.divisor = (self.divisor & 0x3F80) | value
+                self.divisors[self.selected] = (divisor & ~0x7F) | value
         elif port == 0x153B:
             self.select.append(value)
             self.selected = (value >> 6) & 1
             if value & 0x10:
-                self.prescaler_msb[self.selected] = value & 7
+                low = self.divisors[self.selected] & 0x3FFF
+                self.divisors[self.selected] = low | ((value & 7) << 14)
         elif port == 0x163B:
             self.frame.append(value)
             self.frame_registers[self.selected] = value
@@ -210,13 +211,17 @@ class Next(unittest.TestCase):
     def test_model_frame_selection_and_divisor_write_enable(self):
         uart = self.uart
         uart.out(0x153B, 0x15)  # ESP upper divisor=5
+        uart.out(0x143B, 0x01)
+        uart.out(0x143B, 0x82)
         uart.out(0x163B, 0x0D)
         uart.out(0x153B, 0x53)  # Pi upper divisor=3
+        uart.out(0x143B, 0x7F)
+        uart.out(0x143B, 0x81)
         uart.out(0x163B, 0x72)
         self.assertEqual((uart.inp(0x153B), uart.inp(0x163B)), (0x43, 0x72))
         uart.out(0x153B, 0)     # selection alone must not overwrite ESP divisor
         self.assertEqual((uart.inp(0x153B), uart.inp(0x163B)), (5, 0x0D))
-        self.assertEqual(uart.prescaler_msb, [5, 3])
+        self.assertEqual(uart.divisors, [0x14101, 0xC0FF])
 
     def test_flow_changes_only_esp_bit5_and_preserves_traffic_and_abi(self):
         d, uart = self.d, self.uart
@@ -228,8 +233,7 @@ class Next(unittest.TestCase):
                         with self.subTest(iff=enabled, selected=selected, frame=frame,
                                           routine=routine):
                             uart.selected = selected
-                            uart.prescaler_msb = [3, 5]
-                            uart.divisor = 0x1234
+                            uart.divisors = [0xD234, 0x16789]
                             uart.frame_registers = [frame, 0x4B]
                             uart.fifo = deque([(0x41, False), (0x42, True)])
                             uart.tx_done = deque([d.clock() + 1_000_000])
@@ -242,8 +246,8 @@ class Next(unittest.TestCase):
                                                    iy=0x9ABC), 300)
                             self.assertEqual(uart.frame_registers,
                                              [(frame & 0xDF) | mask, 0x4B])
-                            self.assertEqual((uart.selected, uart.prescaler_msb, uart.divisor),
-                                             (selected, [3, 5], 0x1234))
+                            self.assertEqual((uart.selected, uart.divisors),
+                                             (selected, [0xD234, 0x16789]))
                             self.assertEqual((list(uart.fifo), len(uart.tx_done),
                                               uart.overflow, uart.framing),
                                              ([(0x41, False), (0x42, True)], 1, True, True))
@@ -325,33 +329,39 @@ class Next(unittest.TestCase):
         d = self.d
         for timing in range(8):
             self.uart.timing = timing
+            self.uart.selected = 1
+            self.uart.divisors = [0x1FFFF, 0x12345]
             self.uart.select.clear()
             self.uart.frame.clear()
             self.uart.feed(b"stale")
             d.m.memory[d.symbols["uart_tx_failed"]] = 1
             d.m.memory[d.symbols["uart_rx_errors"]] = OVERFLOW
             d.call("uart_init")
-            self.assertEqual(self.uart.select, [0x30])
+            self.assertEqual(self.uart.select, [0x30, 0x30])
             self.assertEqual(self.uart.frame, [0x98, 0x18])
-            self.assertEqual(self.uart.divisor, self.table(115200)[timing])
+            self.assertEqual(self.uart.divisors, [self.table(115200)[timing], 0x12345])
             self.assertEqual((d.byte("uart_tx_failed"), self.errors()), (0, 0))
             d.call("uart_read")
             self.assertFalse(d.carry)
 
     def test_set_baud(self):
         d = self.d
+        # Also verify uart_set_baud selects ESP and clears upper prescaler bits.
         for baud in BAUDS:
             for timing in (0, 4, 7):
+                self.uart.selected = 1
+                self.uart.divisors = [0x1FFFF, 0x12345]
                 self.uart.timing = timing
                 d.call("uart_set_baud", hl=d.symbols[f"uart_baud_{baud}"])
-                self.assertEqual(self.uart.divisor, self.table(baud)[timing])
+                self.assertEqual(self.uart.selected, 0)
+                self.assertEqual(self.uart.divisors, [self.table(baud)[timing], 0x12345])
 
     def test_set_baud_survives_a_handler_using_nextregs(self):
         d = self.d
         self.uart.timing = 7
         self.uart.steal = 3
         d.call("uart_set_baud", hl=d.symbols["uart_baud_115200"])
-        self.assertEqual(self.uart.divisor, 234)
+        self.assertEqual(self.uart.divisors[0], 234)
         Driver(PARTS, NoUart()).call("uart_init")  # bounded without NextRegs
 
     def test_set_baud_when_interrupts_exhaust_the_retries(self):
@@ -370,7 +380,7 @@ class Next(unittest.TestCase):
                 d.m.iff1 = d.m.iff2 = True
                 d.call("uart_set_baud", hl=d.symbols["uart_baud_115200"])
                 self.assertGreaterEqual(d.frames, 256)
-                self.assertEqual(self.uart.divisor, self.table(115200)[7])
+                self.assertEqual(self.uart.divisors[0], self.table(115200)[7])
                 self.assertTrue(d.m.iff1 and d.m.iff2)
 
     def test_set_baud_last_read_preserves_disabled_interrupts(self):
@@ -378,7 +388,7 @@ class Next(unittest.TestCase):
         self.uart.steal = 256  # force all readbacks to disagree even with IFF clear
         self.d.m.iff1 = self.d.m.iff2 = False
         self.d.call("uart_set_baud", hl=self.d.symbols["uart_baud_9600"])
-        self.assertEqual(self.uart.divisor, self.table(9600)[7])
+        self.assertEqual(self.uart.divisors[0], self.table(9600)[7])
         self.assertEqual((self.d.m.iff1, self.d.m.iff2), (False, False))
 
     def test_read(self):
@@ -720,19 +730,38 @@ class Next(unittest.TestCase):
         took = d.call("uart_read_block", hl=BUFFER, b=0)
         self.assertEqual((d.carry, d.m.hl, d.m.d), (True, BUFFER + 256, 0))
         self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 256]), data[:256])
-        self.assertLess(took / 256, 79)
+        self.assertLess(took / 256, 74)
         d.call("uart_read_block", hl=BUFFER, b=64)
         self.assertEqual((d.carry, d.m.hl), (False, BUFFER + 44))
         self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 44]), data[256:])
 
+    def test_read_block_restarts_idle_window_and_checks_errors(self):
+        # After the first byte, each following byte arrives on the 96th poll.
+        for last_poll, final_status in ((289, 0), (194, 1 | FRAMING), (289, 1 | FRAMING)):
+            with self.subTest(last_poll=last_poll, final_status=final_status):
+                def status(sample):
+                    if sample in (1, 97, 193):
+                        return 1
+                    return final_status if sample == last_poll else 0
+
+                uart = FlushStatusUart(status)
+                d = Driver(PARTS, uart)
+                d.m.memory[BUFFER + 3] = 0xA5
+                d.call("uart_read_block", hl=BUFFER, b=4)
+                self.assertEqual((d.carry, d.m.hl, d.m.d, uart.samples),
+                                 (False, BUFFER + 3, 1, last_poll))
+                self.assertEqual(bytes(d.m.memory[BUFFER:BUFFER + 4]), b"XXX\xa5")
+                self.assertEqual((self.errors(d), len(uart.fifo), uart.errors),
+                                 (final_status & FRAMING, final_status & 1, []))
+
     def test_read_block_now_returns_on_the_first_empty_sample(self):
         d = self.d
-        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=0), 66)
+        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=0), 86)
         self.assertEqual((d.carry, d.m.hl, d.m.d, d.io), (False, BUFFER, 0, 1))
 
         self.uart.feed(b"AB", spacing=BYTE)
         d.io = 0
-        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=2), 137)
+        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=2), 152)
         self.assertEqual((d.carry, d.m.hl, d.m.d, d.io), (False, BUFFER + 1, 1, 3))
         d.elapsed += BYTE  # the second byte arrives between calls
         d.call("uart_read_block_now", hl=d.m.hl, b=d.m.d)
@@ -745,7 +774,7 @@ class Next(unittest.TestCase):
         self.uart.feed(data)
         d.m.memory[BUFFER + 256] = 0xA5
         d.m.iff1 = d.m.iff2 = True
-        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=0, e=0x5A), 18221)
+        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=0, e=0x5A), 16941)
         self.assertEqual((d.carry, d.m.hl, d.m.d, d.m.e), (True, BUFFER + 256, 0, 0x5A))
         self.assertEqual(bytes(d.m.memory[BUFFER:BUFFER + 257]), data[:256] + bytes([0xA5]))
         self.assertEqual((d.io, d.m.iff1, d.m.iff2), (512, True, True))
@@ -919,6 +948,18 @@ class Next(unittest.TestCase):
                 if name == "failure latched":
                     self.assertEqual(slow[:4] + slow[6:], (True, 0, 300, b"", True))
 
+    def test_write_block_fast_reports_remaining_across_chunk_boundary(self):
+        length = 513
+        data = bytes((7 * i + 3) & 0xFF for i in range(length))
+        for accepted in (1, 2, 256, 257, 258, 512):
+            with self.subTest(accepted=accepted):
+                def stall(uart, d):
+                    uart.stick_at = accepted
+
+                result, _, _ = self.block_send("uart_write_block_fast", length, stall)
+                self.assertEqual(result, (True, accepted, length - accepted,
+                                          data[:accepted], 1, 0, False))
+
     def test_write_block_fast_cost(self):
         def fast_line(uart, d):  # the FIFO never fills: the loop alone
             uart.byte = 50
@@ -926,7 +967,7 @@ class Next(unittest.TestCase):
         _, slow, _ = self.block_send("uart_write_block", 1024, fast_line)
         _, fast, _ = self.block_send("uart_write_block_fast", 1024, fast_line)
         self.assertEqual(slow // 1024, 183)
-        self.assertEqual(fast // 1024, 77)
+        self.assertEqual(fast // 1024, 72)
 
 
 if __name__ == "__main__":

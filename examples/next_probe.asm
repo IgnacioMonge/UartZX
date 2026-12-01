@@ -200,8 +200,14 @@ probe_close_client:
     ret
 probe_abort:
     IFDEF PROBE_BATTERY
+    IFDEF PROBE_BLOCK_COMPARE
+    ld a, (probe_blocks_pending)
+    or a
+    jr nz, probe_abort_restore   ; ESP may still be expecting a CIPSEND body
+    ENDIF
     call probe_recover          ; bounded best effort to leave UART_CUR reusable
     ENDIF
+probe_abort_restore:
     call uart_flow_disable
     call probe_restore
     ld a, 2
@@ -728,6 +734,11 @@ probe_step_next:
     include "../src/next_baud_1152000.inc"
     include "../src/next_baud_2000000.inc"
     include "../src/next_vars.inc"
+    IFDEF PROBE_BLOCK_COMPARE
+    include "../src/next_read_block.inc"
+    include "../src/next_write_block.inc"
+    include "blocks_old.inc"
+    ENDIF
 
 probe_at: db "AT",13,10,0
 probe_echo_off: db "ATE0",13,10,0
@@ -795,6 +806,9 @@ probe_reserved: dw 0
     ENDIF
     IFDEF PROBE_BATTERY
     include "next_probe_batch.inc"
+    IFDEF PROBE_BLOCK_COMPARE
+    include "next_probe_blocks.inc"
+    ENDIF
     ENDIF
     ASSERT $ < 0xA000
 

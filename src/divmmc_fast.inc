@@ -29,6 +29,9 @@
 ;     application when detecting the ESP.
 ;
 ; No routine uses DI, EI, HALT, IX, IY or the alternate registers.
+; An interrupt handler using any ZX-Uno indexed register must restore the
+; previous 0xFC3B selection before returning: the driver may be polling or
+; about to access the selected register through 0xFD3B.
 ;
 ;   uart_init        Clear the TX failure latch and discard a stale byte.
 ;                    Destroys A, BC.

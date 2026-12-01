@@ -303,6 +303,7 @@ class Classic(unittest.TestCase):
         self.assertEqual((d.carry, d.m.hl, d.m.b, uart.sent), (False, tx + 255, 0, outgoing))
         self.assertEqual((d.m.de, d.m.c, bytes(d.m.memory[rx:rx + 255])), (rx + 255, 0, incoming))
         self.assertEqual((d.m.memory[rx - 1], d.m.memory[rx + 255]), (0xA5, 0xA5))
+        self.assertLessEqual(uart.status_reads, 512)
         self.assertEqual((d.m.sp, d.m.iff1, d.m.iff2, uart.errors), (STACK + 2, True, True, []))
 
     def test_duplex_stall_preserves_unsent_suffix_and_rx_capacity(self):

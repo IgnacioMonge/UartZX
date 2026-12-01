@@ -1,6 +1,7 @@
 """Host-only probe checks; all sockets stay on loopback."""
 
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import socket
@@ -18,13 +19,13 @@ SPEC.loader.exec_module(probe)
 TOKEN = 0x12345678
 
 
-def record(event, rate=0, flow=0, step=1, count=0, total=0, bad=0, result=0, rx_error=0, elapsed=0, reserved=0, busy=0, board=3):
-    return b"UXP1" + bytes((event, rate, flow, result, board, 0, 3, 2, rx_error, 1)) + struct.pack("<7HI", step, count, total, bad, busy, elapsed, reserved, TOKEN)
+def record(event, rate=0, flow=0, step=1, count=0, total=0, bad=0, result=0, rx_error=0, elapsed=0, reserved=0, busy=0, board=3, frame=1):
+    return b"UXP1" + bytes((event, rate, flow, result, board, 0, 3, 2, rx_error, frame)) + struct.pack("<7HI", step, count, total, bad, busy, elapsed, reserved, TOKEN)
 
 
 class ProbeHost(unittest.TestCase):
-    def run_server(self, handler, timeout=1, soak=False, batch_cases=None, reconnect=False, verify_shutdown=False):
-        if (soak or batch_cases is not None) and timeout == 1:
+    def run_server(self, handler, timeout=1, soak=False, batch_cases=None, reconnect=False, verify_shutdown=False, blocks=False):
+        if (soak or batch_cases is not None or blocks) and timeout == 1:
             timeout = 3
         errors = []
         server = socket.socket()
@@ -52,6 +53,8 @@ class ProbeHost(unittest.TestCase):
                     run.update(mode="soak", frames_per_rate=10)
                 if batch_cases is not None:
                     run.update(mode="batch", cases=batch_cases)
+                if blocks:
+                    run.update(mode="blocks", cases=probe.blocks_plan())
                 (output / "run.json").write_text(json.dumps(run))
                 summary = probe.collect("127.0.0.1", output, timeout, server.getsockname()[1])
                 logs = [json.loads(line) for line in (output / "telemetry.jsonl").read_text().splitlines()]
@@ -70,6 +73,159 @@ class ProbeHost(unittest.TestCase):
         self.assertEqual(probe.pattern(8), bytes((1, 184, 92, 46, 23, 179, 225, 200)))
         self.assertEqual(len(set(probe.pattern(255))), 255)
         self.assertEqual(probe.pattern(510)[:255], probe.pattern(510)[255:])
+
+    def test_blocks_pattern_full_period_prefix_and_plan(self):
+        self.assertEqual(probe.block_pattern(8), bytes.fromhex("e170389c4e271389"))
+        payload = probe.block_pattern()
+        self.assertEqual(len(payload), 16384)
+        self.assertNotEqual(payload[:255], payload[255:510])
+        self.assertEqual(len(probe.blocks_plan()), 16)
+        for offset in range(0, 16, 4):
+            self.assertEqual([case["flags"] for case in probe.blocks_plan()[offset:offset + 4]], [0, 1, 1, 0])
+
+    def test_blocks_build_embeds_fixed_baseline_and_artifact_hashes(self):
+        old_sources = [b"uart_write_block_fast:\n jr uart_write_block_fast\n", b"uart_read_block:\n jr uart_read_block_byte\nuart_read_block_byte:\n ret\n"]
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)
+
+            def assemble(command, cwd, check):
+                self.assertIn("-DPROBE_BATCH=1", command)
+                self.assertIn("-DPROBE_BLOCK_COMPARE=1", command)
+                self.assertTrue((cwd / "batch_plan.inc").read_text().startswith("probe_batch_plan:\n    dw 1\n    db 7,0,3,50,0,0\n    dw 0,16384,0,0\n"))
+                self.assertIn("ab_old_uart_read_block_byte", (cwd / "blocks_old.inc").read_text())
+                self.assertIn("ab_old_uart_write_block_fast", (cwd / "blocks_old.inc").read_text())
+                for name in ("UXPROBE.NEX", "probe.bin", "probe.sym"):
+                    (cwd / name).write_bytes(b"probe")
+
+            with patch.object(probe.subprocess, "check_output", side_effect=old_sources) as git, patch.object(probe.subprocess, "run", side_effect=assemble):
+                probe.build(output, blocks=True)
+            self.assertEqual([call.args[0] for call in git.call_args_list], [
+                ["git", "show", f"{probe.BLOCK_BASELINE}:src/{name}"]
+                for name in ("next_write_block.inc", "next_read_block.inc")])
+            run = json.loads((output / "run.json").read_text())
+            self.assertEqual((run["mode"], run["cases"], run["baseline_commit"]), ("blocks", probe.blocks_plan(), probe.BLOCK_BASELINE))
+            self.assertEqual(run["nex_sha256"], hashlib.sha256(b"probe").hexdigest())
+            for name, old in zip(("next_write_block.inc", "next_read_block.inc"), old_sources):
+                self.assertEqual(run["leaves"][name], dict(old_sha256=hashlib.sha256(old).hexdigest(),
+                    current_sha256=hashlib.sha256((probe.ROOT / "src" / name).read_bytes()).hexdigest()))
+            with self.assertRaisesRegex(ValueError, "already contains"):
+                probe.build(output, blocks=True)
+        for mode in ("--batch", "--soak"):
+            with self.assertRaises(SystemExit):
+                probe.main(["build", "--output", "unused", "--blocks", mode])
+
+    def blocks_run(self, connection, defect=None):
+        payload = probe.block_pattern()
+        step = 0
+        if defect != "missing_boot":
+            connection.sendall(record(0, step=0, frame=0x18))
+        for case in probe.blocks_plan():
+            self.batch_begin(connection, case, step)
+            if defect == "missing_boot":
+                return
+            step += 1
+            ready = 1 if case["kind"] == 7 else 3
+            connection.sendall(record(ready, case["rate"], 1, step, count=len(payload),
+                                      frame=0x18 if defect == "readback" else 0x38))
+            if defect == "readback":
+                return
+            if ready == 1:
+                self.assertEqual(probe.receive_exact(connection, len(payload), time.monotonic() + 1), payload)
+            else:
+                # Preserve the sum while corrupting two bytes: CRC/sum-only validation must not pass.
+                actual = bytes((payload[1], payload[0])) + payload[2:] if defect == "tx" else payload
+                connection.sendall(actual)
+            if defect == "missing_result":
+                return
+            fields = dict(rate=case["rate"], flow=1, step=step, count=len(payload),
+                          total=sum(payload) & 65535, elapsed=4 if case["flags"] else 5, frame=0x38)
+            if case["id"] == 1:
+                if defect == "zero_frames":
+                    fields["elapsed"] = 0
+                elif defect == "short":
+                    fields["count"] -= 1
+                elif defect == "sum":
+                    fields["total"] ^= 1
+                elif defect == "rx_error":
+                    fields["rx_error"] = 64
+                elif defect == "bad":
+                    fields["bad"] = 1
+                elif defect == "failed":
+                    fields["result"] = 2
+                elif defect == "busy":
+                    fields["busy"] = 1
+            connection.sendall(record(ready + 1, **fields))
+            connection.sendall(record(13, case["rate"], 1, step, count=case["id"], frame=0x38))
+        if defect != "missing_done":
+            connection.sendall(record(6, rate=2 if defect == "done_rate" else 0,
+                                      flow=int(defect == "done_flow"), frame=0x38 if defect == "done_frame" else 0x18, step=step))
+
+    def test_blocks_clean_exact_bytes_weighted_rates_and_sleep_restoration(self):
+        with patch.object(probe, "inhibit_sleep") as sleep:
+            summary, logs = self.run_server(self.blocks_run, blocks=True)
+        self.assertEqual(sleep.call_args_list, [unittest.mock.call(True), unittest.mock.call(False)])
+        self.assertTrue(summary["ok"], summary.get("error"))
+        self.assertTrue(summary["complete"])
+        self.assertEqual(len(summary["results"]), 16)
+        self.assertEqual(len(summary["rates"]), 4)
+        self.assertEqual(len([item for item in logs if item["event"] == "host_payload"]), 16)
+        for rate in summary["rates"]:
+            self.assertEqual(rate["old"], dict(bytes=32768, elapsed_frames=10, payload_bytes_per_second=163840))
+            self.assertEqual(rate["new"], dict(bytes=32768, elapsed_frames=8, payload_bytes_per_second=204800))
+            self.assertEqual(rate["delta_percent"], 25)
+
+    def test_blocks_fault_or_truncation_never_reports_speedup(self):
+        for defect in ("tx", "zero_frames", "short", "sum", "rx_error", "bad", "busy", "failed", "missing_result", "missing_done"):
+            with self.subTest(defect=defect), patch.object(probe, "inhibit_sleep"):
+                summary, logs = self.run_server(lambda connection: self.blocks_run(connection, defect), blocks=True)
+            self.assertFalse(summary["ok"])
+            self.assertEqual(summary["rates"], [])
+            self.assertEqual(logs[-1]["event"], "host_summary")
+            if defect == "tx":
+                self.assertEqual([leg["host_bad_bytes"] for leg in summary["results"] if leg["direction"] == "tx"], [2] * 8)
+
+    def test_blocks_rejects_bad_order_cpu_hz_flow_flags_and_step(self):
+        case = probe.blocks_plan()[0]
+        for changes in (dict(count=2), dict(total=7 | 2 << 8), dict(bad=60), dict(flow=0), dict(busy=1), dict(step=1), dict(board=4)):
+            def handler(connection):
+                connection.sendall(record(0, step=0, frame=0x18))
+                self.batch_begin(connection, case, 0, **changes)
+            with self.subTest(changes=changes), patch.object(probe, "inhibit_sleep"):
+                summary, _ = self.run_server(handler, blocks=True)
+            self.assertFalse(summary["ok"])
+            self.assertEqual(summary["rates"], [])
+            self.assertEqual(summary["results"], [])
+
+    def test_blocks_requires_boot_hardware_flow_readback_and_restored_done(self):
+        for defect in ("missing_boot", "readback", "done_rate", "done_flow", "done_frame"):
+            with self.subTest(defect=defect), patch.object(probe, "inhibit_sleep"):
+                summary, logs = self.run_server(lambda connection: self.blocks_run(connection, defect), blocks=True)
+            self.assertFalse(summary["ok"])
+            self.assertFalse(summary["complete"])
+            self.assertEqual(summary["rates"], [])
+            self.assertIn("error", summary)
+            self.assertEqual(logs[-1]["event"], "host_summary")
+            self.assertEqual(len(summary["results"]), 16 if defect.startswith("done_") else 0)
+        for changes in (dict(board=4), dict(frame=0x38), dict(rate=2), dict(flow=1)):
+            with self.subTest(boot=changes), patch.object(probe, "inhibit_sleep"):
+                fields = dict(step=0, frame=0x18)
+                fields.update(changes)
+                summary, _ = self.run_server(lambda connection: connection.sendall(record(0, **fields)), blocks=True)
+            self.assertFalse(summary["ok"])
+            self.assertEqual(summary["rates"], [])
+        with patch.object(probe, "inhibit_sleep"):
+            summary, _ = self.run_server(lambda connection: connection.sendall(
+                record(0, step=0, frame=0x18) + record(5, step=0, flow=1, frame=0x38)), blocks=True)
+        self.assertIn("unexpected blocks config", summary["error"])
+
+    def test_blocks_rejects_changed_or_shortened_manifest_before_connecting(self):
+        for cases in (probe.blocks_plan()[:-1], list(reversed(probe.blocks_plan()))):
+            with tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp)
+                (output / "run.json").write_text(json.dumps(dict(protocol="UXP1", token=TOKEN, mode="blocks", cases=cases)))
+                with patch.object(probe.socket, "create_connection") as connect, self.assertRaisesRegex(ValueError, "canonical"):
+                    probe.collect("127.0.0.1", output, 1)
+                connect.assert_not_called()
 
     def test_record_boundaries(self):
         data = record(2, rate=2, flow=1, step=65535, count=65535, total=65535, bad=65535, result=3, rx_error=255)
@@ -364,6 +520,8 @@ class ProbeHost(unittest.TestCase):
         fields = dict(rate=case["rate"], flow=0 if case["kind"] in (5, 6) else 1, step=current_step,
                       count=case["id"], total=case["kind"] | case["cpu"] << 8, bad=case["hz"],
                       busy=case["flags"], elapsed=case["nominal_frames"] * case["hz"] // 50)
+        if case["kind"] in (7, 8):
+            fields["frame"] = 0x38
         fields.update(changes)
         connection.sendall(record(12, **fields))
 

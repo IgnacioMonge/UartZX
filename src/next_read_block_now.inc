@@ -13,15 +13,15 @@ uart_read_block_now:
 uart_read_block_now_poll:
     in a, (c)
     and UART_ERROR_MASK + UART_RX_READY
-    ret z                       ; empty, CF=0
     dec a                       ; only a clean, ready sample equals 1
-    jr nz, uart_read_block_now_error
+    jr nz, uart_read_block_now_stop
     inc b                       ; UART_RX
     ini                         ; store, advance HL, return B to UART_TX
     dec d
     jr nz, uart_read_block_now_poll
     scf
     ret
-uart_read_block_now_error:
+uart_read_block_now_stop:
     inc a                       ; recover the sampled bits, CF still clear
+    ret z                       ; empty, CF=0
     jp uart_latch_rx_error

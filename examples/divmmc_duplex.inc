@@ -15,25 +15,37 @@ divmmc_duplex_send:
     scf
     ret nz
 divmmc_duplex_next:
-    push hl                     ; keep the TX cursor until this byte is accepted
-    ld l, (hl)                  ; both UART entries preserve HL and DE
-    ld h, 16                    ; example policy: at most 16 attempts per byte
-divmmc_duplex_attempt:
     ld a, c
     or a
-    jr z, divmmc_duplex_tx      ; full buffer: leave the held byte in the UART
+    jr z, divmmc_duplex_tx      ; no RX room: leave any held byte for CTS
     push bc
-    call uart_read
+    call uart_read              ; drain RX during TX busy window / drop RTS early
     pop bc
     jr nc, divmmc_duplex_tx
     ld (de), a
     inc de
     dec c
 divmmc_duplex_tx:
+    push hl                     ; keep the TX cursor until this byte is accepted
+    ld l, (hl)                  ; both UART entries preserve HL and DE
+    ld h, 16                    ; example policy: at most 16 attempts per byte
+divmmc_duplex_attempt:
     push bc
-    call uart_try_write_fast
-    pop bc
+    call uart_try_write_fast    ; NC=sent; C+NZ=busy (S=RX ready, BC=ZXUNO_REG)
+    pop bc                      ; POP preserves CF, Z and S
     jr nc, divmmc_duplex_accepted
+    jp p, divmmc_duplex_retry   ; S=0: no RX byte waiting (zero extra I/O)
+    ld a, c
+    or a
+    jr z, divmmc_duplex_retry   ; full buffer: leave the held byte in the UART
+    push bc
+    ld bc, ZXUNO_REG
+    call uart_read_sampled      ; take the confirmed byte without re-polling status
+    pop bc
+    ld (de), a
+    inc de
+    dec c
+divmmc_duplex_retry:
     dec h
     jr nz, divmmc_duplex_attempt
     pop hl

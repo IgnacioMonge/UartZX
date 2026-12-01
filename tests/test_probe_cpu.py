@@ -58,16 +58,7 @@ class Esp(NextUart):
                     self.reports.append(payload)
                     self.report_ready(payload)
                     if payload[4] == 1:
-                        if self.passive:
-                            incoming = b"+IPD,0,4096\r\n"
-                        elif self.ipd_info:
-                            incoming = b'+IPD,0,4096,"127.0.0.1",1234:' + pattern(4096)
-                        else:
-                            incoming = b"+IPD,0,4096:" + pattern(4096)
-                        if payload[6]:
-                            self.controlled.extend(incoming)
-                        else:
-                            self.feed(incoming)
+                        self.ready_rx(payload)
                 else:
                     self.tx_payloads.append(payload)
             return
@@ -100,6 +91,17 @@ class Esp(NextUart):
             if command == b"AT+CIPSERVER=1,6145\r\n":
                 self.feed(b"0,CONNECT\r\n")
 
+    def ready_rx(self, payload):
+        if self.passive:
+            incoming = b"+IPD,0,4096\r\n"
+        elif self.ipd_info:
+            incoming = b'+IPD,0,4096,"127.0.0.1",1234:' + pattern(4096)
+        else:
+            incoming = b"+IPD,0,4096:" + pattern(4096)
+        if payload[6]:
+            self.controlled.extend(incoming)
+        else:
+            self.feed(incoming)
 
     def reply(self, data):
         self.feed(data)
@@ -224,14 +226,15 @@ class BatchEsp(SoakEsp):
             self.regs[self.nextreg] = value
             self.video = self.regs[5]
         super().out(port, value)
-        if port == 0x143B and value & 0x80 and self.pending_framing and self.divisor == 2917:
+        if (self.pending_framing and port == 0x143B and value & 0x80
+                and self.selected == 0 and self.divisors[0] == 2917):
             self.pending_framing = False
-            self.framing_divisors.append(self.divisor)
+            self.framing_divisors.append(self.divisors[0])
             self.feed([None] + list(pattern(4096)), spacing=10)
         if self.driver is not None:
             scale = 1 << (self.regs[7] if self.blocked_cpu is None else self.blocked_cpu)
             self.driver.FRAME = int(69888 * scale * (5 / 6 if self.regs[5] & 4 else 1))
-            self.byte = max(1, self.divisor * 10 * scale // 8)
+            self.byte = max(1, self.divisors[0] * 10 * scale // 8)
 
     def report_ready(self, payload):
         event = payload[4]
@@ -256,12 +259,14 @@ class BatchEsp(SoakEsp):
 class BatchDriver(Driver):
     """Bound slices below the emulator's own 100k tick wrap at faster CPUs."""
 
+    stack = STACK
+
     def call(self, name, **registers):
         m = self.m
         for register, value in registers.items():
             setattr(m, register, value)
-        m.sp = STACK
-        m.memory[STACK:STACK+2] = STOP.to_bytes(2, "little")
+        m.sp = self.stack
+        m.memory[self.stack:self.stack+2] = STOP.to_bytes(2, "little")
         m.pc = self.symbols[name]
         self.took = 0
         next_irq = self.elapsed + self.FRAME
@@ -379,7 +384,7 @@ class BatchCpu(unittest.TestCase):
         self.assertEqual(esp.reports[-1][4], 6)
         self.assertEqual(next(r for r in esp.reports if r[4] == 15)[7], 1)
         self.assertEqual(next(r for r in esp.reports if r[4] == 13)[7], 1)
-        self.assertEqual(esp.divisor, 243)
+        self.assertEqual(esp.divisors[0], 243)
         self.assertEqual(esp.regs, {5: 0xA1, 7: 2})
 
     def test_batch_deadline_word_wrap_preserves_registers(self):
@@ -412,7 +417,7 @@ class BatchCpu(unittest.TestCase):
         self.assertGreaterEqual(int.from_bytes(result[24:26], "little"), 500)
         self.assertEqual(next(r for r in esp.reports if r[4] == 13)[7], 1)
         self.assertFalse(any(r[4] == 6 for r in esp.reports))
-        self.assertEqual(esp.divisor, 243)
+        self.assertEqual(esp.divisors[0], 243)
         self.assertEqual(esp.regs, {5: 0xA1, 7: 2})
 
 
@@ -431,7 +436,7 @@ class ReconnectCpu(unittest.TestCase):
         driver.call("probe_run")
         self.assertFalse(driver.carry)
         self.assertEqual(esp.regs, {5: 0xA1, 7: 2})
-        self.assertEqual(esp.divisor, 243)
+        self.assertEqual(esp.divisors[0], 243)
         self.assertEqual(esp.errors, [])
         return esp, next(r for r in esp.reports if r[4] == 15)
 

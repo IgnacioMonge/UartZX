@@ -7,7 +7,7 @@
 ;                    the same checks: every byte follows a not-full status
 ;                    read that keeps the receive errors, a full FIFO gets the
 ;                    wait of uart_write, and a failed write stops it. Also
-;                    destroys DE. 77 T-states a byte while the TX FIFO has
+;                    destroys DE. 72 T-states a byte while the TX FIFO has
 ;                    room, against 183 with send.inc, counted without the
 ;                    wait states a Next adds at 28 MHz. On those counts it
 ;                    outruns 2000000 baud at 28 MHz, where 183 does not.
@@ -29,10 +29,9 @@ uart_write_block_fast_byte:
     and UART_ERROR_MASK + UART_TX_FULL
     jr nz, uart_write_block_fast_status
 uart_write_block_fast_send:
-    ld a, (hl)
-    out (c), a
+    inc b                       ; OUTI decrements B before addressing UART_TX
+    outi                        ; send (HL), advance HL, restore BC = UART_TX
 uart_write_block_fast_sent:
-    inc hl
     dec de
     ld a, d
     or e                        ; CF=0
@@ -48,5 +47,6 @@ uart_write_block_fast_status:
     jr z, uart_write_block_fast_send
     ld a, (hl)
     call uart_write             ; waits for room, or fails and latches
-    jr nc, uart_write_block_fast_sent
-    jr uart_write_block_fast_done
+    jr c, uart_write_block_fast_done
+    inc hl                      ; scalar uart_write preserves HL
+    jr uart_write_block_fast_sent

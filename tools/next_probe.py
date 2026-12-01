@@ -2,6 +2,7 @@
 
 import argparse
 import ctypes
+import hashlib
 import importlib
 import ipaddress
 import json
@@ -22,6 +23,8 @@ EVENTS = ("boot", "ready_rx", "result_rx", "ready_tx", "result_tx", "config", "d
 RATES = (115200, 1152000, 2000000)
 SOAK_FRAMES = 15000
 ROOT = Path(__file__).resolve().parents[1]
+BLOCK_BASELINE = "5713d54bb7542cd13a5ea8e8e3cba5bd0badd308"
+BLOCK_BYTES = 16384
 
 
 def pattern(count):
@@ -30,6 +33,15 @@ def pattern(count):
     for _ in range(count):
         data.append(state)
         state = (state >> 1) ^ (0xB8 if state & 1 else 0)
+    return bytes(data)
+
+
+def block_pattern(count=BLOCK_BYTES):
+    data = bytearray()
+    state = 0xACE1
+    for _ in range(count):
+        data.append(state & 255)
+        state = (state >> 1) ^ (0xB400 if state & 1 else 0)
     return bytes(data)
 
 
@@ -177,26 +189,46 @@ def batch_plan():
     return cases
 
 
-def build(output, soak=False, batch=False):
-    if soak and batch:
-        raise ValueError("--soak and --batch are mutually exclusive")
+def blocks_plan():
+    return [dict(id=index + 1, kind=kind, rate=rate, cpu=3, hz=50, flags=variant,
+                 nominal_frames=0, rx_bytes=BLOCK_BYTES if kind == 7 else 0,
+                 tx_bytes=BLOCK_BYTES if kind == 8 else 0, pause_frames=0)
+            for index, (kind, rate, variant) in enumerate(
+                (kind, rate, variant) for kind in (7, 8) for rate in (0, 2) for variant in (0, 1, 1, 0))]
+
+
+def build(output, soak=False, batch=False, blocks=False):
+    if sum((soak, batch, blocks)) > 1:
+        raise ValueError("--soak, --batch and --blocks are mutually exclusive")
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
-    if any((output / name).exists() for name in ("run.json", "UXPROBE.NEX", "probe.bin", "probe.sym", "batch_plan.inc")):
+    if any((output / name).exists() for name in ("run.json", "UXPROBE.NEX", "probe.bin", "probe.sym", "batch_plan.inc", "blocks_old.inc")):
         raise ValueError("output already contains probe artifacts; choose a new directory")
     token = secrets.randbits(32)
-    cases = batch_plan() if batch else None
-    if batch:
+    cases = blocks_plan() if blocks else batch_plan() if batch else None
+    if batch or blocks:
         lines = ["probe_batch_plan:"]
         for case in cases:
             lines.extend((f"    dw {case['id']}",
                           "    db " + ",".join(str(case[key]) for key in ("kind", "rate", "cpu", "hz", "flags")) + ",0",
                           "    dw " + ",".join(str(case[key]) for key in ("nominal_frames", "rx_bytes", "tx_bytes", "pause_frames"))))
         (output / "batch_plan.inc").write_text("\n".join(lines + ["    dw 0", ""]), encoding="ascii")
+    if blocks:
+        leaves = {}
+        old_sources = []
+        for name in ("next_write_block.inc", "next_read_block.inc"):
+            old = subprocess.check_output(["git", "show", f"{BLOCK_BASELINE}:src/{name}"], cwd=ROOT)
+            current = (ROOT / "src" / name).read_bytes()
+            leaves[name] = {"old_sha256": hashlib.sha256(old).hexdigest(),
+                            "current_sha256": hashlib.sha256(current).hexdigest()}
+            old_sources.append(old.decode("utf-8").replace("uart_write_block_fast", "ab_old_uart_write_block_fast")
+                               .replace("uart_read_block", "ab_old_uart_read_block"))
+        (output / "blocks_old.inc").write_text("\n".join(old_sources), encoding="utf-8")
     subprocess.run([
         "sjasmplus", "--nologo", "--msg=war", f"-DPROBE_TOKEN=0x{token:08X}",
         *(["-DPROBE_SOAK=1", f"-DPROBE_SOAK_FRAMES={SOAK_FRAMES}"] if soak else []),
-        *(["-DPROBE_BATCH=1", f"-I{output.as_posix()}"] if batch else []),
+        *(["-DPROBE_BATCH=1", f"-I{output.as_posix()}"] if batch or blocks else []),
+        *(["-DPROBE_BLOCK_COMPARE=1"] if blocks else []),
         f"-I{(ROOT / 'examples').as_posix()}", f"-I{(ROOT / 'src').as_posix()}",
         "--raw=probe.bin", "--sym=probe.sym", (ROOT / "examples" / "next_probe.asm").as_posix(),
     ], cwd=output, check=True)
@@ -208,6 +240,9 @@ def build(output, soak=False, batch=False):
         run.update(mode="soak", frames_per_rate=SOAK_FRAMES)
     if batch:
         run.update(mode="batch", cases=cases)
+    if blocks:
+        run.update(mode="blocks", cases=cases, baseline_commit=BLOCK_BASELINE, leaves=leaves,
+                   nex_sha256=hashlib.sha256((output / "UXPROBE.NEX").read_bytes()).hexdigest())
     (output / "run.json").write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
     return output
 
@@ -222,6 +257,8 @@ def collect(address, output, timeout, port=6145):
         raise ValueError("invalid run.json verify_shutdown flag")
     if run.get("mode") == "batch":
         return collect_batch(address, output, timeout, port, run)
+    if run.get("mode") == "blocks":
+        return collect_blocks(address, output, timeout, port, run)
     soak = run.get("mode", "quick") == "soak"
     frames_per_rate = run.get("frames_per_rate")
     if run.get("mode", "quick") not in ("quick", "soak") or (soak and (type(frames_per_rate) is not int or not 1 <= frames_per_rate <= 65535)):
@@ -425,6 +462,189 @@ def inhibit_sleep(active):
     if sys.platform == "win32":
         if not ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if active else 0x80000000):
             raise OSError("SetThreadExecutionState failed")
+
+
+def block_rates(summary):
+    if not summary["ok"] or not summary["complete"]:
+        return []
+    rates = []
+    for direction in ("rx", "tx"):
+        for rate in (0, 2):
+            pair = {}
+            for variant in ("old", "new"):
+                legs = [leg for leg in summary["results"]
+                        if (leg["direction"], leg["rate_index"], leg["variant"]) == (direction, rate, variant)]
+                if len(legs) != 2 or any(leg["status"] != "pass" for leg in legs):
+                    return []
+                count = sum(leg["count"] for leg in legs)
+                frames = sum(leg["elapsed_frames"] for leg in legs)
+                if not frames:
+                    return []
+                pair[variant] = dict(bytes=count, elapsed_frames=frames, payload_bytes_per_second=count * 50 / frames)
+            rates.append(dict(direction=direction, rate_index=rate, baud=RATES[rate], hz=50, **pair,
+                              delta_percent=(pair["new"]["payload_bytes_per_second"] /
+                                             pair["old"]["payload_bytes_per_second"] - 1) * 100))
+    return rates
+
+
+def collect_blocks(address, output, timeout, port, run):
+    if run.get("cases") != blocks_plan():
+        raise ValueError("blocks manifest differs from canonical ordered A/B plan")
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be finite and positive")
+    if (output / "summary.json").exists():
+        raise ValueError("summary.json already exists; preserve the previous collection")
+    payload = block_pattern()
+    checksum = sum(payload) & 0xFFFF
+    crc = f"{zlib.crc32(payload):08x}"
+    started = time.monotonic()
+    deadline = started + timeout
+    summary = dict(ok=False, complete=False, mode="blocks", token=run["token"], cases=[], results=[],
+                   configs=[], rates=[], baseline_commit=run.get("baseline_commit"),
+                   leaves=run.get("leaves"), nex_sha256=run.get("nex_sha256"),
+                   timing=dict(hz=50, frame_seconds=0.02, quantization_frames_per_leg=1,
+                               measure="observed application payload throughput", baud="nominal UART profile"),
+                   host_transfer=dict(payload_bytes=BLOCK_BYTES, rx_sendall_calls_per_leg=1, tcp_nodelay=True))
+    connection = active = pending = None
+    step = 0
+    sleep_held = False
+    boot_seen = False
+    with (output / "telemetry.jsonl").open("x", encoding="utf-8") as log:
+        def emit(event):
+            log.write(json.dumps({"host_seconds": round(time.monotonic() - started, 6), **event}) + "\n")
+            log.flush()
+
+        try:
+            inhibit_sleep(True)
+            sleep_held = True
+            while connection is None:
+                stream = None
+                try:
+                    stream = socket.create_connection((address, port), timeout=min(1, remaining(deadline)))
+                    stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    connection = stream
+                except OSError as error:
+                    if stream is not None:
+                        stream.close()
+                    emit(dict(event="connect_retry", error=str(error)))
+                    time.sleep(min(0.25, remaining(deadline)))
+            deadline = time.monotonic() + timeout
+            summary["initial_wait_seconds"] = round(time.monotonic() - started, 6)
+            emit(dict(event="connected"))
+            while True:
+                record = parse_record(receive_exact(connection, 32, deadline), run["token"])
+                emit(record)
+                event = record["event"]
+                metadata = {key: record[key] for key in ("raw_board", "video", "core_major", "core_sub")}
+                if metadata != summary.setdefault("device", metadata):
+                    raise ValueError("blocks device metadata changed")
+                if record["raw_board"] & 15 not in (2, 3):
+                    raise ValueError("unsupported blocks hardware board")
+                if event == "fatal":
+                    raise ValueError(f"device fatal result={record['result']} step={record['step']}")
+                if not boot_seen and event != "boot":
+                    raise ValueError("blocks BOOT required before cases")
+                if event == "boot":
+                    if (boot_seen or active or summary["cases"] or record["step"] != step or
+                            record["rate_index"] != 0 or record["flow"] or record["frame"] != 0x18 or
+                            any(record[key] for key in ("result", "rx_error", "count", "sum16", "bad16", "txbusy16", "elapsed_frames", "reserved"))):
+                        raise ValueError("unexpected blocks boot")
+                    boot_seen = True
+                    continue
+                if event == "config":
+                    raise ValueError("unexpected blocks config")
+                expected_frame = 0x18 if event == "done" else 0x38
+                if record["frame"] != expected_frame:
+                    raise ValueError("blocks UART 8N1/flow readback mismatch")
+                if event == "case_begin":
+                    index = len(summary["cases"])
+                    if active or pending or index >= len(run["cases"]):
+                        raise ValueError("unexpected blocks case_begin")
+                    case = run["cases"][index]
+                    if (record["step"] != step or record["rate_index"] != case["rate"] or record["flow"] != 1 or
+                            record["count"] != case["id"] or record["sum16"] != case["kind"] | case["cpu"] << 8 or
+                            record["bad16"] != 50 or record["txbusy16"] != case["flags"] or
+                            any(record[key] for key in ("result", "rx_error", "elapsed_frames", "reserved"))):
+                        raise ValueError("blocks case_begin differs from ordered manifest/CPU/Hz")
+                    active = dict(case, direction="rx" if case["kind"] == 7 else "tx",
+                                  variant="new" if case["flags"] else "old", result_seen=False)
+                    continue
+                if event == "done":
+                    if (active or pending or len(summary["cases"]) != len(run["cases"]) or record["step"] != step or
+                            record["rate_index"] != 0 or record["flow"] != 0 or
+                            any(record[key] for key in ("result", "rx_error", "count", "sum16", "bad16", "txbusy16", "elapsed_frames", "reserved"))):
+                        raise ValueError("done before all blocks legs completed or invalid DONE")
+                    if run.get("verify_shutdown"):
+                        summary["shutdown_verified"] = verify_shutdown(connection, address, port, deadline)
+                    summary["complete"] = True
+                    summary["ok"] = all(case["status"] == "pass" for case in summary["cases"])
+                    break
+                if active is None:
+                    raise ValueError(f"blocks event outside case: {event}")
+                if record["rate_index"] != active["rate"] or record["flow"] != 1:
+                    raise ValueError("blocks case rate/flow mismatch")
+                ready_event = "ready_" + active["direction"]
+                result_event = "result_" + active["direction"]
+                if record["step"] != step + int(event == ready_event):
+                    raise ValueError("blocks leg step mismatch")
+                if event == ready_event:
+                    if (pending or active["result_seen"] or record["count"] != BLOCK_BYTES or
+                            any(record[key] for key in ("result", "rx_error", "sum16", "bad16", "txbusy16", "elapsed_frames", "reserved"))):
+                        raise ValueError("invalid blocks READY or payload size")
+                    step = record["step"]
+                    pending = dict(host_payload_ok=True, host_crc32=crc, expected_crc32=crc,
+                                   host_bad_bytes=0, host_first_mismatch_offset=None, host_count=BLOCK_BYTES)
+                    if active["direction"] == "rx":
+                        connection.settimeout(remaining(deadline))
+                        connection.sendall(payload)
+                    else:
+                        actual = receive_exact(connection, BLOCK_BYTES, deadline)
+                        pending.update(host_payload_ok=actual == payload, host_crc32=f"{zlib.crc32(actual):08x}",
+                                       host_bad_bytes=sum(a != b for a, b in zip(actual, payload)),
+                                       host_first_mismatch_offset=next((index for index, (a, b) in enumerate(zip(actual, payload)) if a != b), None))
+                    emit(dict(event="host_payload", case_id=active["id"], step=step, **pending))
+                elif event == result_event:
+                    if not pending or active["result_seen"]:
+                        raise ValueError("unmatched blocks result")
+                    valid = (record["count"] == BLOCK_BYTES and record["sum16"] == checksum and
+                             not any(record[key] for key in ("result", "bad16", "rx_error", "txbusy16", "reserved")) and
+                             record["elapsed_frames"] > 0 and pending["host_payload_ok"])
+                    assessment = dict(record, case_id=active["id"], direction=active["direction"],
+                                      variant=active["variant"], status="pass" if valid else "fail", **pending)
+                    summary["results"].append(assessment)
+                    active.update(result_seen=True, status=assessment["status"])
+                    pending = None
+                    emit(dict(event="host_assessment", case_id=active["id"], status=assessment["status"]))
+                elif event == "case_done":
+                    if (pending or record["count"] != active["id"] or
+                            any(record[key] for key in ("sum16", "bad16", "txbusy16", "elapsed_frames", "reserved", "rx_error")) or
+                            not record["result"] and not active["result_seen"]):
+                        raise ValueError("blocks case_done before required result")
+                    if record["result"] or not active["result_seen"]:
+                        active["status"] = "fail"
+                    summary["cases"].append(active)
+                    emit(dict(event="host_case_assessment", **active))
+                    active = None
+                else:
+                    raise ValueError(f"unexpected blocks event {event}")
+        except (OSError, ValueError, EOFError) as error:
+            summary["error"] = str(error)
+            if active:
+                summary["failed_case"] = active["id"]
+            emit(dict(event="host_error", error=str(error)))
+        finally:
+            if connection is not None:
+                connection.close()
+            if sleep_held:
+                try:
+                    inhibit_sleep(False)
+                except OSError as error:
+                    summary.update(ok=False, error=str(error))
+            summary["rates"] = block_rates(summary)
+            summary["elapsed_seconds"] = round(time.monotonic() - started, 6)
+            emit(dict(event="host_summary", **summary))
+            (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
 
 
 def collect_batch(address, output, timeout, port, run):
@@ -703,6 +923,7 @@ def main(argv=None):
     modes = make.add_mutually_exclusive_group()
     modes.add_argument("--soak", action="store_true")
     modes.add_argument("--batch", action="store_true")
+    modes.add_argument("--blocks", action="store_true")
     read = commands.add_parser("collect")
     read.add_argument("--device", required=True)
     read.add_argument("--client-root", required=True, type=Path)
@@ -711,7 +932,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
-            directory = build(args.output, soak=args.soak, batch=args.batch)
+            directory = build(args.output, soak=args.soak, batch=args.batch, blocks=args.blocks)
             for name in ("UXPROBE.NEX", "run.json", "probe.bin", "probe.sym"):
                 print(directory / name)
             return 0
@@ -719,9 +940,19 @@ def main(argv=None):
         timeout = args.timeout
         if timeout is None:
             run = json.loads((args.output / "run.json").read_text(encoding="utf-8"))
-            timeout = {"batch": 9600, "soak": 900}.get(run.get("mode"), 180)
+            timeout = {"batch": 9600, "soak": 900, "blocks": 600}.get(run.get("mode"), 180)
         summary = collect(address, args.output, timeout)
         print(args.output / "summary.json")
+        if summary.get("mode") == "blocks":
+            print("Observed payload throughput; nominal UART rates, 50 Hz / 20 ms frames, about 1-frame quantization per leg")
+            for leg in summary["results"]:
+                print(f"{leg['direction'].upper()} {leg['baud']} {leg['variant']} leg {leg['case_id']}: "
+                      f"{leg['count']} bytes / {leg['elapsed_frames']} frames {leg['status']}")
+            for rate in summary["rates"]:
+                print(f"{rate['direction'].upper()} {rate['baud']}: old {rate['old']['payload_bytes_per_second']:.1f} B/s, "
+                      f"new {rate['new']['payload_bytes_per_second']:.1f} B/s, {rate['delta_percent']:+.2f}%")
+            if not summary["rates"]:
+                print("A/B throughput unavailable: incomplete or failed comparison")
         if not summary["ok"]:
             print(summary.get("error", "diagnostic checks failed"), file=sys.stderr)
         return 0 if summary["ok"] else 1

@@ -9,6 +9,11 @@ from its first release.
 
 ### Added
 
+- One-launch Next block-driver comparison (`next_probe.py build --blocks`).
+  The same NEX measures separate RX and TX at two UART rates with identical
+  16 KiB loads. The hardware run verified all 256 KiB and showed no
+  throughput gain that justified adopting the larger candidate routines.
+  [Hardware result](docs/next-probe.md#block-comparison-on-2026-12-01)
 - One-launch Classic divTIESUS hardware comparison at 3.5 MHz. A 48K
   snapshot times separate and interleaved RX/TX with identical 8192-byte
   payloads in both directions. On the physical Spectrum the interleaved
@@ -219,6 +224,9 @@ from its first release.
   leaves with the same entry points and transport ABI. z88dk full-include
   builds must add the UartZX `src` directory to their include search path.
   No consumer is migrated automatically.
+- Documented ZX-Uno interrupt ownership of the shared register selector,
+  ESP selection for Next baud changes, and bounded recovery during slow RX or
+  stalled TX. The Next tests now model independent 17-bit ESP and Pi divisors.
 - Full Next code shares interrupt-state-preserving reset controls (349 code
   + 2 state bytes); minimal builds omit all reset code. AY full code is 435
   bytes.

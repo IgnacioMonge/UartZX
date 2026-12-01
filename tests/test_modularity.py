@@ -12,9 +12,9 @@ from test_next import FRAMING, NextUart
 from ay_model import AyUart
 
 BSS = 0xC000
-CORE = {"divmmc": 77, "next": 204, "ay": 332}
-COMPLETE = {"divmmc": 156, "next": 349, "ay": 435}
-ALL = {"divmmc": 205, "next": 698, "ay": 809}
+CORE = {"divmmc": 77, "next": 209, "ay": 332}
+COMPLETE = {"divmmc": 156, "next": 354, "ay": 435}
+ALL = {"divmmc": 205, "next": 703, "ay": 809}
 STATE = {"divmmc": 1, "next": 2, "ay": 3}
 LEAVES = {
     "divmmc": {"ready": 12, "flush": 12, "read_block": 55, "try_write_fast": 25},
@@ -75,7 +75,7 @@ class Modularity(unittest.TestCase):
 
     def test_next_flow_selection_example(self):
         parts = ((ROOT / "examples" / "next_flow_uart.inc").as_posix(),)
-        self.check_configuration("next", parts, 387)
+        self.check_configuration("next", parts, 392)
 
     def test_minimal_and_complete_assemble_and_link(self):
         for backend in CORE:

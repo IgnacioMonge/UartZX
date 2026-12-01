@@ -15,10 +15,21 @@ probe_batch_next:
     ld a, (ix+3)
     ld (probe_rate), a
     ld a, (ix+2)
+    IFDEF PROBE_BLOCK_COMPARE
+    cp 7
+    jr z, probe_batch_block_flow
+    cp 8
+    jr z, probe_batch_block_flow
+    ENDIF
     cp 5
     ld a, 1
     jr c, probe_batch_flow
     xor a
+    IFDEF PROBE_BLOCK_COMPARE
+    jr probe_batch_flow
+probe_batch_block_flow:
+    ld a, 1
+    ENDIF
 probe_batch_flow:
     ld (probe_flow), a
     ld d, (ix+4)
@@ -102,6 +113,12 @@ probe_batch_frames:
     jp nz, probe_batch_config_failed
 probe_batch_dispatch:
     ld a, (probe_batch_kind)
+    IFDEF PROBE_BLOCK_COMPARE
+    cp 7
+    jr z, probe_batch_block_test
+    cp 8
+    jr z, probe_batch_block_test
+    ENDIF
     or a
     jr nz, probe_batch_fault
     call probe_soak_phase
@@ -115,6 +132,20 @@ probe_batch_fault:
     jr z, probe_batch_corrupt
     call probe_batch_fault_test
     jr probe_batch_finished
+    IFDEF PROBE_BLOCK_COMPARE
+probe_batch_block_test:
+    call probe_blocks_test
+    push af
+    ld a, (probe_blocks_pending)
+    or a
+    jr z, probe_batch_block_report
+    pop af
+    scf                         ; no AT or case report inside an unfinished CIPSEND
+    ret
+probe_batch_block_report:
+    pop af
+    jr probe_batch_finished
+    ENDIF
 probe_batch_receive:
     call probe_rx_test
     jr c, probe_batch_finished

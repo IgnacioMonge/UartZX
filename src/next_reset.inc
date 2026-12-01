@@ -14,8 +14,8 @@ uart_esp_reset_assert:
     ld d, 0x80
 uart_esp_reset_write:
     ld a, i                     ; P/V = IFF2
-    push af
     di
+    push af
     ld bc, NEXTREG_SELECT
     ld a, NEXTREG_RESET
     out (c), a

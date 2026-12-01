@@ -152,8 +152,13 @@ Both AY initializers leave R14 selected for direct port A access.
 No core uses IX or IY. divMMC and Next preserve IFF; AY timed I/O returns with
 interrupts enabled and still needs uncontended code/stack. Drivers are not
 reentrant: an interrupt handler must not operate the same UART/AY registers
-or change required banks. Next init still selects the ESP, resets FIFOs,
-selects 8N1 and programs 115200; its setter and table remain core dependencies.
+or change required banks. On ZX-Uno, an ISR using another peripheral through
+`0xFC3B` must restore the interrupted register selection before returning.
+The UART may resume a poll or data access at `0xFD3B` immediately.
+Next init selects ESP, resets the FIFOs, selects 8N1 and programs 115200.
+`uart_set_baud` reselects ESP and clears divisor bits 16..14 before writing
+the lower 14 bits through `0x143B`; keep ESP selected across both divisor
+writes.
 
 ## Classic fast contract and failure ownership
 
@@ -208,6 +213,12 @@ body, its string loop and its inline SNTP digit sequence. It tests byte values
 E/HL, busy/timeout/absent ports, one shared-state read per send, failure effects
 once, states 1/2, and failures at the first/middle/last byte of strings/blocks.
 The compatible A wrapper has the same checks and preserves A/BC/DE/HL.
+
+At 115200 baud the divMMC block reader can return a short block more often
+in 14 or 28 MHz turbo mode. Its fixed polling window may expire between
+successive bytes. Advance by the number actually read and call again within
+the application's deadline. The 512-poll flush likewise covers less elapsed
+time at higher CPU speeds.
 
 ## Interleaving divMMC / ZX-Uno RX and TX
 
@@ -323,8 +334,11 @@ work, select `next_flush_budget.inc` after `next_core.inc` (or `next.inc`).
 `uart_flush_budget` takes DE = total status samples, 1..65535, with 0 meaning
 65536. Every poll counts. A byte or a new RX error restarts only the
 `UART_FLUSH_QUIET` window. Use a budget
-at least that large (2048) to allow success. For example, DE=4096 limits one
-call to 4096 status reads, even with one byte near the end of every quiet
+at least that large (2048) to allow success. A byte with a new error in the
+last poll of each quiet window can keep ordinary `uart_flush` busy for about
+15.6 seconds at 28 MHz or 125 seconds at 3.5 MHz before it returns failure.
+For example, DE=4096 limits one call to 4096 status reads, even with one
+byte near the end of every quiet
 window. Smaller budgets always fail to establish silence. This is a work
 bound. Interrupts, contention and wait states add elapsed time.
 
@@ -381,7 +395,7 @@ RX bytes and a 512-byte send at:
 | 115200 / 28 MHz | 2431 |
 | 2000000 / 28 MHz | 140 |
 
-At 2 Mbaud/28 MHz, use the optional `uart_read_block` (~78 T/byte while
+At 2 Mbaud/28 MHz, use the optional `uart_read_block` (~73 T/byte while
 data is queued) or an equally measured application drain: the guarded
 single-byte read plus bookkeeping is too slow. This test uses no competing
 ISR, physical wait states or full application ring. It demonstrates a
@@ -519,7 +533,7 @@ the diagnostic NEX supplies a hardware-validation caller. See the
 [`examples/next_flow_uart.inc`](../examples/next_flow_uart.inc) supplies that
 selection as one include: core, immediate TX, budgeted recovery, wire-idle query,
 flow controls, effective-rate metadata and the 2000000 divisor table. It emits
-387 code/read-only bytes; allocate `next_vars.inc` separately in writable RAM
+392 code/read-only bytes; allocate `next_vars.inc` separately in writable RAM
 (two bytes). The example adds no entry points or state of its own. Its regression
 assembles identical bytes with sjasmplus/z88dk and links code and state in
 separate objects. Flow remains opt-in after board/ESP negotiation.
