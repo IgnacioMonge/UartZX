@@ -191,7 +191,7 @@ Each optional code leaf adds the bytes below and **0 B** of extra RAM unless not
 | `next_esp_reset.inc` | — | `31 B` | — | Legacy frame-wait ESP reset |
 | `next_flow.inc` / `uart_flow_enable`, `_disable` | — | `32 B` | — | Hardware RTS/CTS toggle (after board/core check) |
 | `next_baud_khz.inc` | — | `32 B` | — | Effective ESP `AT+UART_CUR` rates indexed by `NextReg 0x11 & 7` |
-| `next_baud_*.inc` (`9600`/`57600`/`230400`/`1152000`/`2000000`) | — | `16 B` each | — | Optional baud divisor tables (`115200` is in `next_core.inc`) |
+| `next_baud_*.inc` (`9600`/`57600`/`230400`/`576000`/`1152000`/`2000000`) | — | `16 B` each | — | Optional baud divisor tables (`115200` is in `next_core.inc`) |
 | `ay_init_keep_mixer.inc` / `uart_init_keep_mixer` | — | — | `43 B` | Keeps AY tone/noise bits intact |
 | `ay_speed.inc` / `uart_esp_set_9600` | — | — | `350 B` | Persistently sets ESP flash baud to `9600,8,1,0,2` |
 
@@ -199,7 +199,7 @@ Each optional code leaf adds the bytes below and **0 B** of extra RAM unless not
 |---|---:|---:|---:|
 | Minimal compatible duplex core | `77 + 1 B` | `209 + 2 B` | `332 + 3 B` |
 | Compatible full include (`<backend>.inc`) | `156 + 1 B` | `354 + 2 B` | `435 + 3 B` |
-| Full + `send.inc` + all optional leaves/tables/speed | `205 + 1 B` | `703 + 2 B` (polling core) | `809 + 3 B` |
+| Full + `send.inc` + all optional leaves/tables/speed | `205 + 1 B` | `719 + 2 B` (polling core) | `809 + 3 B` |
 
 ### Backend contracts and limits
 

@@ -14,6 +14,7 @@
     INCLUDE "next_baud_9600.inc"
     INCLUDE "next_baud_57600.inc"
     INCLUDE "next_baud_230400.inc"
+    INCLUDE "next_baud_576000.inc"
     INCLUDE "next_baud_1152000.inc"
     INCLUDE "next_baud_2000000.inc"
     INCLUDE "next_baud_khz.inc"
@@ -29,7 +30,8 @@
     PUBLIC _uartzx_im2_enable, _uartzx_im2_disable, _uartzx_im2_rx_isr
     PUBLIC _uartzx_esp_reset_assert, _uartzx_esp_reset_release, _uartzx_esp_reset
     PUBLIC _uartzx_baud_9600, _uartzx_baud_57600, _uartzx_baud_115200
-    PUBLIC _uartzx_baud_230400, _uartzx_baud_1152000, _uartzx_baud_2000000
+    PUBLIC _uartzx_baud_230400, _uartzx_baud_576000
+    PUBLIC _uartzx_baud_1152000, _uartzx_baud_2000000
     PUBLIC _uartzx_baud_khz_1152000, _uartzx_baud_khz_2000000
     PUBLIC _uartzx_write, _uartzx_try_write, _uartzx_write_block
     PUBLIC _uartzx_rx_errors, _uartzx_read_block_now
@@ -49,6 +51,7 @@ _uartzx_baud_9600 EQU uart_baud_9600
 _uartzx_baud_57600 EQU uart_baud_57600
 _uartzx_baud_115200 EQU uart_baud_115200
 _uartzx_baud_230400 EQU uart_baud_230400
+_uartzx_baud_576000 EQU uart_baud_576000
 _uartzx_baud_1152000 EQU uart_baud_1152000
 _uartzx_baud_2000000 EQU uart_baud_2000000
 _uartzx_baud_khz_1152000 EQU uart_baud_khz_1152000

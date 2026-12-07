@@ -14,7 +14,7 @@ from ay_model import AyUart
 BSS = 0xC000
 CORE = {"divmmc": 77, "next": 209, "ay": 332}
 COMPLETE = {"divmmc": 156, "next": 354, "ay": 435}
-ALL = {"divmmc": 205, "next": 703, "ay": 809}
+ALL = {"divmmc": 205, "next": 719, "ay": 809}
 STATE = {"divmmc": 1, "next": 2, "ay": 3}
 LEAVES = {
     "divmmc": {"ready": 12, "flush": 12, "read_block": 55, "try_write_fast": 25},

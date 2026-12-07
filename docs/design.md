@@ -180,6 +180,7 @@ Read from the Next core (`cores/zxnext/src/serial/uart.vhd`, `ports.txt`,
 | RX moved into a ring during a TX wait | SpecTalkZX, BitStream | Application-owned | Driver remains ring-independent. A healthy TX wait is at most one byte time, but the full failure timeout is longer. With flow disabled, whole block sends read no input: with both FIFOs empty the model loses input past 575 TX bytes at 115200/3.5 MHz, or 391 at 2000000/28 MHz (183 T/byte loop); fast block send moves the latter to 574 (77 T/byte, no physical wait states). With 128 RX bytes pending even a 512-byte send overflows. `integration.md` specifies occupancy/time budgets, tested RX service before sends, and application polling with RX service for stalled TX |
 | Baud tables: 115200, 230400, 2000000 | BridgeZXadv | Taken | 115200 in the driver; every other rate is a 16-byte file an application includes only if it uses it |
 | Baud tables: 9600, 57600, 1152000 | NetManZX | Taken | Same |
+| Baud table: 576000 | None of the application drivers | Added | Same file layout; nearest divisors, covered by the same test |
 | 2000000 baud table | BridgeZXadv and NetManZX disagree | The BridgeZXadv values | Nearest divisors; a test checks every table against the documented clocks |
 | 230400 derived by halving 115200 | NetChessZX | Dropped | Same values as the table |
 | Divisor stored as ready-made port bytes | SpecTalkZX | Dropped | Only pays off with a single rate |
@@ -221,6 +222,7 @@ a Next adds at 28 MHz.
   | 57600 | −0.09 % | 29.46 MHz |
   | 115200 | +0.16 % | 30 MHz |
   | 230400 | −0.39 % | 28 MHz |
+  | 576000 | −0.79 % | 28, 28.57 and 32 MHz |
   | 1152000 | +1.90 % | HDMI, 27 MHz |
   | 2000000 | −3.57 % | HDMI, 27 MHz: divisor 14, 1,928,571 baud |
 

@@ -7,6 +7,13 @@ from its first release.
 
 ## [Unreleased]
 
+### Added
+
+- Optional Next divisor table for 576000 baud (`src/next_baud_576000.inc`,
+  `16 B`): nearest divisors for the eight video timings, worst rate error
+  −0.79 % (−0.27 % over HDMI). The z88dk binding exports it as
+  `uartzx_baud_576000`. Not yet validated on hardware.
+
 ## [1.0.0] - 2026-12-02
 
 ### Added

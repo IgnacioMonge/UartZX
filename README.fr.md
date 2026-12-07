@@ -191,7 +191,7 @@ Chaque feuille optionnelle ajoute les octets ci-dessous et **0 B** de RAM suppl�
 | `next_esp_reset.inc` | — | `31 B` | — | Reset ESP historique avec attente de frames |
 | `next_flow.inc` / `uart_flow_enable`, `_disable` | — | `32 B` | — | Contrôle RTS/CTS matériel (après test carte/core) |
 | `next_baud_khz.inc` | — | `32 B` | — | Débits effectifs `AT+UART_CUR` indexés par `NextReg 0x11 & 7` |
-| `next_baud_*.inc` (`9600`/`57600`/`230400`/`1152000`/`2000000`) | — | `16 B` ch. | — | Tables de diviseurs optionnelles (`115200` est dans `next_core.inc`) |
+| `next_baud_*.inc` (`9600`/`57600`/`230400`/`576000`/`1152000`/`2000000`) | — | `16 B` ch. | — | Tables de diviseurs optionnelles (`115200` est dans `next_core.inc`) |
 | `ay_init_keep_mixer.inc` / `uart_init_keep_mixer` | — | — | `43 B` | Préserve les réglages son/bruit du AY |
 | `ay_speed.inc` / `uart_esp_set_9600` | — | — | `350 B` | Écrit durablement en flash ESP `9600,8,1,0,2` |
 
@@ -199,7 +199,7 @@ Chaque feuille optionnelle ajoute les octets ci-dessous et **0 B** de RAM suppl�
 |---|---:|---:|---:|
 | Noyau minimal compatible | `77 + 1 B` | `209 + 2 B` | `332 + 3 B` |
 | Complet compatible (`<backend>.inc`) | `156 + 1 B` | `354 + 2 B` | `435 + 3 B` |
-| Complet + `send.inc` + toutes options/tables/vitesse | `205 + 1 B` | `703 + 2 B` (polling) | `809 + 3 B` |
+| Complet + `send.inc` + toutes options/tables/vitesse | `205 + 1 B` | `719 + 2 B` (polling) | `809 + 3 B` |
 
 ### Contrats et limites par backend
 

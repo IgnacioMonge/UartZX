@@ -191,7 +191,7 @@ Jedes optionale Modul kostet die aufgeführten Code-Bytes und **0 B** zusätzlic
 | `next_esp_reset.inc` | — | `31 B` | — | Klassischer ESP-Reset mit Frame-Warteschleife |
 | `next_flow.inc` / `uart_flow_enable`, `_disable` | — | `32 B` | — | Hardware-RTS/CTS-Steuerung (nach Board-/Core-Prüfung) |
 | `next_baud_khz.inc` | — | `32 B` | — | Effektive `AT+UART_CUR`-Raten per `NextReg 0x11 & 7` |
-| `next_baud_*.inc` (`9600`/`57600`/`230400`/`1152000`/`2000000`) | — | je `16 B` | — | Optionale Teiler-Tabellen (`115200` steckt in `next_core.inc`) |
+| `next_baud_*.inc` (`9600`/`57600`/`230400`/`576000`/`1152000`/`2000000`) | — | je `16 B` | — | Optionale Teiler-Tabellen (`115200` steckt in `next_core.inc`) |
 | `ay_init_keep_mixer.inc` / `uart_init_keep_mixer` | — | — | `43 B` | Erhält bestehende AY-Ton-/Rausch-Bits |
 | `ay_speed.inc` / `uart_esp_set_9600` | — | — | `350 B` | Speichert `9600,8,1,0,2` dauerhaft im ESP-Flash |
 
@@ -199,7 +199,7 @@ Jedes optionale Modul kostet die aufgeführten Code-Bytes und **0 B** zusätzlic
 |---|---:|---:|---:|
 | Minimaler kompatibler Kern | `77 + 1 B` | `209 + 2 B` | `332 + 3 B` |
 | Voll kompatibel (`<backend>.inc`) | `156 + 1 B` | `354 + 2 B` | `435 + 3 B` |
-| Voll + `send.inc` + alle optionalen Module/Tabellen | `205 + 1 B` | `703 + 2 B` (Polling-Kern) | `809 + 3 B` |
+| Voll + `send.inc` + alle optionalen Module/Tabellen | `205 + 1 B` | `719 + 2 B` (Polling-Kern) | `809 + 3 B` |
 
 ### Verträge und Hardware-Grenzen
 

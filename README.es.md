@@ -191,7 +191,7 @@ Cada hoja opcional suma los bytes indicados y **0 B** de RAM adicional salvo ind
 | `next_esp_reset.inc` | — | `31 B` | — | Reset ESP clásico con espera por frames |
 | `next_flow.inc` / `uart_flow_enable`, `_disable` | — | `32 B` | — | Control RTS/CTS hardware (tras verificar placa/core) |
 | `next_baud_khz.inc` | — | `32 B` | — | Tasas reales `AT+UART_CUR` indexadas por `NextReg 0x11 & 7` |
-| `next_baud_*.inc` (`9600`/`57600`/`230400`/`1152000`/`2000000`) | — | `16 B` c/u | — | Tablas opcionales de baudios (`115200` va en `next_core.inc`) |
+| `next_baud_*.inc` (`9600`/`57600`/`230400`/`576000`/`1152000`/`2000000`) | — | `16 B` c/u | — | Tablas opcionales de baudios (`115200` va en `next_core.inc`) |
 | `ay_init_keep_mixer.inc` / `uart_init_keep_mixer` | — | — | `43 B` | Conserva bits de tono/ruido del AY |
 | `ay_speed.inc` / `uart_esp_set_9600` | — | — | `350 B` | Fija persistentemente en flash del ESP `9600,8,1,0,2` |
 
@@ -199,7 +199,7 @@ Cada hoja opcional suma los bytes indicados y **0 B** de RAM adicional salvo ind
 |---|---:|---:|---:|
 | Núcleo mínimo compatible | `77 + 1 B` | `209 + 2 B` | `332 + 3 B` |
 | Completo compatible (`<backend>.inc`) | `156 + 1 B` | `354 + 2 B` | `435 + 3 B` |
-| Completo + `send.inc` + todas las hojas/tablas/velocidad | `205 + 1 B` | `703 + 2 B` (polling) | `809 + 3 B` |
+| Completo + `send.inc` + todas las hojas/tablas/velocidad | `205 + 1 B` | `719 + 2 B` (polling) | `809 + 3 B` |
 
 ### Contratos y límites por backend
 

@@ -80,6 +80,7 @@ extern const uint16_t uartzx_baud_9600[8];
 extern const uint16_t uartzx_baud_57600[8];
 extern const uint16_t uartzx_baud_115200[8];
 extern const uint16_t uartzx_baud_230400[8];
+extern const uint16_t uartzx_baud_576000[8];
 extern const uint16_t uartzx_baud_1152000[8];
 extern const uint16_t uartzx_baud_2000000[8];
 extern const uint16_t uartzx_baud_khz_1152000[8];
