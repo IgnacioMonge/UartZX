@@ -1,161 +1,63 @@
-; z88dk C binding object for ZX Spectrum Next.
-; Includes all optional Next leaves and baud tables; copy and trim unused
-; includes when targeting tighter memory budgets.
+; z88dk C binding object for ZX Spectrum Next: every module of
+; uartzx_next.lst in one object, so all of it is linked. Build the library
+; from that list instead to link only what the program calls (README.md).
 
-    SECTION code_user
-
-    INCLUDE "next.inc"
-    INCLUDE "next_read_block_now.inc"
-    INCLUDE "next_write_block.inc"
-    INCLUDE "next_try_write.inc"
-    INCLUDE "next_flush_budget.inc"
-    INCLUDE "next_tx_idle.inc"
-    INCLUDE "next_flow.inc"
-    INCLUDE "next_baud_9600.inc"
-    INCLUDE "next_baud_57600.inc"
-    INCLUDE "next_baud_230400.inc"
-    INCLUDE "next_baud_576000.inc"
-    INCLUDE "next_baud_1152000.inc"
-    INCLUDE "next_baud_2000000.inc"
-    INCLUDE "next_baud_khz.inc"
-    INCLUDE "send.inc"
-    INCLUDE "ring256.inc"
-    INCLUDE "next_ring256_fast.inc"
-    INCLUDE "next_dma_block.inc"
-    INCLUDE "next_im2_ring.inc"
-    INCLUDE "uartzx_common.inc"
-
-    PUBLIC _uartzx_set_baud
-    PUBLIC _uartzx_flow_enable, _uartzx_flow_disable
-    PUBLIC _uartzx_im2_enable, _uartzx_im2_disable, _uartzx_im2_rx_isr
-    PUBLIC _uartzx_esp_reset_assert, _uartzx_esp_reset_release, _uartzx_esp_reset
-    PUBLIC _uartzx_baud_9600, _uartzx_baud_57600, _uartzx_baud_115200
-    PUBLIC _uartzx_baud_230400, _uartzx_baud_576000
-    PUBLIC _uartzx_baud_1152000, _uartzx_baud_2000000
-    PUBLIC _uartzx_baud_khz_1152000, _uartzx_baud_khz_2000000
-    PUBLIC _uartzx_write, _uartzx_try_write, _uartzx_write_block
-    PUBLIC _uartzx_rx_errors, _uartzx_read_block_now
-    PUBLIC _uartzx_dma_read_block
-    PUBLIC _uartzx_flush_budget, _uartzx_tx_idle, _uartzx_ring_drain
-
-_uartzx_set_baud EQU uart_set_baud
-_uartzx_flow_enable EQU uart_flow_enable
-_uartzx_flow_disable EQU uart_flow_disable
-_uartzx_im2_disable EQU uart_im2_disable
-_uartzx_im2_rx_isr EQU uart_im2_rx_isr
-_uartzx_esp_reset_assert EQU uart_esp_reset_assert
-_uartzx_esp_reset_release EQU uart_esp_reset_release
-_uartzx_esp_reset EQU uart_esp_reset
-
-_uartzx_baud_9600 EQU uart_baud_9600
-_uartzx_baud_57600 EQU uart_baud_57600
-_uartzx_baud_115200 EQU uart_baud_115200
-_uartzx_baud_230400 EQU uart_baud_230400
-_uartzx_baud_576000 EQU uart_baud_576000
-_uartzx_baud_1152000 EQU uart_baud_1152000
-_uartzx_baud_2000000 EQU uart_baud_2000000
-_uartzx_baud_khz_1152000 EQU uart_baud_khz_1152000
-_uartzx_baud_khz_2000000 EQU uart_baud_khz_2000000
-
-_uartzx_write:
-    ld a, l                     ; fastcall byte is in L
-    call uart_write
-    ld hl, 0
-    ret nc
-    inc l
-    ret
-
-_uartzx_try_write:
-    ld a, l                     ; fastcall byte is in L
-    call uart_try_write
-    ld hl, 0                    ; preserves CF
-    ret nc                      ; 0: accepted
-    inc l
-    ld a, (uart_tx_failed)
-    or a
-    ret z                       ; 1: TX FIFO full (retryable)
-    inc l                       ; 2: previous failure latched
-    ret
-
-_uartzx_write_block:
-    pop hl                      ; return address
-    pop bc                      ; BC = len
-    ex (sp), hl                 ; HL = buf, return address on SP
-    push bc
-    call uart_write_block_fast  ; BC = bytes remaining
-    pop hl
-    or a
-    sbc hl, bc
-    ret
-
-_uartzx_rx_errors:
-    ld a, (uart_rx_errors)
-    ld l, a
-    ld h, 0
-    ret
-
-_uartzx_read_block_now:
-    pop hl                      ; return address
-    pop bc                      ; BC = room
-    ex (sp), hl                 ; HL = buf, return address on SP
-    ld a, b
-    or c
-    jr z, uartzx_rbn_zero
-    ld a, b
-    or a
-    jr z, uartzx_rbn_call
-    ld c, 0                     ; clamp room >= 256 to 256 (B = 0)
-uartzx_rbn_call:
-    ld b, c
-    push hl
-    call uart_read_block_now
-    pop de
-    or a
-    sbc hl, de
-    ret
-uartzx_rbn_zero:
-    ld h, b
-    ld l, c
-    ret
-
-_uartzx_flush_budget:
-    ex de, hl                   ; fastcall samples in HL -> DE
-    call uart_flush_budget
-    sbc a, a
-    and 1
-    ld l, a
-    ld h, 0
-    ret
-
-_uartzx_tx_idle:
-    call uart_tx_idle
-    sbc a, a
-    and 1
-    ld l, a
-    ld h, 0
-    ret
-
-_uartzx_ring_drain:
-    ld b, l
-    call uart_ring_drain_fast
-    ld l, a
-    ld h, 0
-    ret
-
-_uartzx_dma_read_block:
-    pop hl                      ; return address
-    pop bc                      ; BC = room
-    ex (sp), hl                 ; HL = buf, return address on SP
-    call uart_dma_read_block    ; BC = transferred (0..384)
-    ld h, b
-    ld l, c
-    ret
-
-_uartzx_im2_enable:
-    ld a, l
-    jp uart_im2_enable
-
-    SECTION bss_user
-
-    INCLUDE "next_vars.inc"
-    INCLUDE "ring256_vars.inc"
+    INCLUDE "lib/next_core.asm"
+    INCLUDE "lib/next_vars.asm"
+    INCLUDE "lib/next_ready.asm"
+    INCLUDE "lib/next_flush.asm"
+    INCLUDE "lib/next_flush_budget.asm"
+    INCLUDE "lib/next_read_block.asm"
+    INCLUDE "lib/next_read_block_now.asm"
+    INCLUDE "lib/next_write_block.asm"
+    INCLUDE "lib/next_try_write.asm"
+    INCLUDE "lib/next_tx_idle.asm"
+    INCLUDE "lib/next_esp_reset.asm"
+    INCLUDE "lib/next_flow.asm"
+    INCLUDE "lib/next_dma_block.asm"
+    INCLUDE "lib/next_im2_ring.asm"
+    INCLUDE "lib/next_ring256_fast.asm"
+    INCLUDE "lib/next_baud_9600.asm"
+    INCLUDE "lib/next_baud_19200.asm"
+    INCLUDE "lib/next_baud_38400.asm"
+    INCLUDE "lib/next_baud_57600.asm"
+    INCLUDE "lib/next_baud_230400.asm"
+    INCLUDE "lib/next_baud_460800.asm"
+    INCLUDE "lib/next_baud_576000.asm"
+    INCLUDE "lib/next_baud_921600.asm"
+    INCLUDE "lib/next_baud_1152000.asm"
+    INCLUDE "lib/next_baud_2000000.asm"
+    INCLUDE "lib/next_baud_khz.asm"
+    INCLUDE "lib/send_string.asm"
+    INCLUDE "lib/send_block.asm"
+    INCLUDE "lib/ring256_init.asm"
+    INCLUDE "lib/ring256_used.asm"
+    INCLUDE "lib/ring256_free.asm"
+    INCLUDE "lib/ring256_push.asm"
+    INCLUDE "lib/ring256_pop.asm"
+    INCLUDE "lib/ring256_drain.asm"
+    INCLUDE "lib/ring256_read.asm"
+    INCLUDE "lib/ring256_vars.asm"
+    INCLUDE "lib/c_read.asm"
+    INCLUDE "lib/c_read_raw.asm"
+    INCLUDE "lib/c_ready.asm"
+    INCLUDE "lib/c_flush.asm"
+    INCLUDE "lib/c_read_block.asm"
+    INCLUDE "lib/c_write_string.asm"
+    INCLUDE "lib/c_ring_init.asm"
+    INCLUDE "lib/c_ring_used.asm"
+    INCLUDE "lib/c_ring_free.asm"
+    INCLUDE "lib/c_ring_push.asm"
+    INCLUDE "lib/c_ring_pop.asm"
+    INCLUDE "lib/c_ring_read.asm"
+    INCLUDE "lib/c_tx_failed.asm"
+    INCLUDE "lib/c_rx_errors.asm"
+    INCLUDE "lib/c_write.asm"
+    INCLUDE "lib/c_try_write_next.asm"
+    INCLUDE "lib/c_write_block_next.asm"
+    INCLUDE "lib/c_ring_drain_next.asm"
+    INCLUDE "lib/c_read_block_now.asm"
+    INCLUDE "lib/c_flush_budget.asm"
+    INCLUDE "lib/c_tx_idle.asm"
+    INCLUDE "lib/c_dma_read_block.asm"
+    INCLUDE "lib/c_im2_enable.asm"

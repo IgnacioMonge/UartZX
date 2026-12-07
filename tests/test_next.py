@@ -14,7 +14,7 @@ from pathlib import Path
 
 from harness import Driver
 
-BAUDS = (9600, 57600, 230400, 576000, 1152000, 2000000)
+BAUDS = (9600, 19200, 38400, 57600, 230400, 460800, 576000, 921600, 1152000, 2000000)
 PARTS = (
     ("next.inc",)
     + tuple(f"next_baud_{baud}.inc" for baud in BAUDS)

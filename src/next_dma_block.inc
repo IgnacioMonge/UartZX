@@ -4,6 +4,11 @@
 ; Hardware validation & caveats (Next core 3.02.04, board ID 2, 2 Mbaud RTS/CTS):
 ;   - Verified on physical Next hardware: 16384/16384 B RX (38 zxnDMA bursts =
 ;     14592 B + tail fallback), 0 mismatches, 0 UART errors.
+;   - That run used the 1.0.0 body. The registers and jumps around it were
+;     rearranged afterwards and have not run on hardware. A one-off run of
+;     both bodies over 480 cases, not kept here, found every port access
+;     (address, value and order) and every result the same;
+;     tests/test_next_phase3.py pins the bytes written to port 0x6B.
 ;   - TX DMA to UART_TX (0x133B) is intentionally omitted: real Next core
 ;     3.02.04 silicon re-transmits stale TX FIFO BRAM contents across A->B
 ;     (default, 4T, 2T) and B->A (0x79) DMA modes. Use uart_write_block_fast
@@ -43,53 +48,40 @@ uart_dma_read_block:
     ld a, (uart_rx_errors)
     or a
     jr nz, uart_dma_abort_zero
-    push bc                     ; save room
-    ld bc, UART_TX
-    in a, (c)
-    ld d, a
-    and UART_ERROR_MASK
-    jr z, uart_dma_rx_clean
-    ld a, d
-    call uart_latch_rx_error
-    pop bc
-    jr uart_dma_abort_zero
-uart_dma_rx_clean:
-    ld a, d
-    and UART_RX_NEAR_FULL
-    jr nz, uart_dma_rx_go
-    pop bc
+    ld a, UART_TX / 256
+    in a, (UART_TX & 0xFF)      ; status: IN A,(n) puts A on the high address byte
+    and UART_ERROR_MASK + UART_RX_NEAR_FULL
+    jr z, uart_dma_abort_zero   ; below 384 bytes, no error: the common refusal
+    cp UART_RX_NEAR_FULL
+    jr z, uart_dma_rx_go        ; near full and clean, CF=0
+    call uart_latch_rx_error    ; an error bit, with or without near full
 uart_dma_abort_zero:
-    ld bc, 0
-    or a                        ; CF=0
+    xor a                       ; CF=0
+    ld b, a
+    ld c, a
     ret
 uart_dma_rx_go:
-    pop bc                      ; BC = room (> 0)
-    push hl                     ; save dst across clamp
-    ld de, UART_DMA_RX_MAX
-    ld h, b
-    ld l, c
-    or a
-    sbc hl, de
-    jr c, uart_dma_len_ok
-    jr z, uart_dma_len_ok
-    ld b, d
-    ld c, e                     ; clamp BC = 384
+    ex de, hl                   ; DE = dst (Port B)
+    ld hl, UART_DMA_RX_MAX
+    sbc hl, bc                  ; CF=0 on entry
+    jr nc, uart_dma_len_ok      ; room <= 384
+    ld bc, UART_DMA_RX_MAX      ; clamp
 uart_dma_len_ok:
-    pop de                      ; DE = dst (Port B)
     ld a, i                     ; P/V = IFF2
     di
     push af                     ; [AF_iff]
-    push de                     ; [dst, AF_iff]
-    push bc                     ; [len, dst, AF_iff]
-    ld hl, UART_RX              ; HL = Port A (0x143B)
+    push bc                     ; [len, AF_iff]
+    ld h, b
+    ld l, c                     ; HL = len
     ld bc, UART_DMA_PORT
     ld a, UART_DMA_RESET
     out (c), a
     ld a, UART_DMA_WR0_A2B
     out (c), a
-    out (c), l                  ; Port A low
-    out (c), h                  ; Port A high
-    pop hl                      ; HL = len; stack: [dst, AF_iff]
+    ld a, UART_RX & 0xFF
+    out (c), a                  ; Port A low (0x143B)
+    ld a, UART_RX / 256
+    out (c), a                  ; Port A high
     out (c), l                  ; Len low
     out (c), h                  ; Len high
     ld a, UART_DMA_WR1_IO_FIX
@@ -106,13 +98,11 @@ uart_dma_len_ok:
     out (c), a
     ld a, UART_DMA_ENABLE
     out (c), a
-    ld b, h
-    ld c, l                     ; BC = len
-    pop hl                      ; HL = dst
-    pop af                      ; F = IFF2
-    jp po, uart_dma_done
-    ei
-uart_dma_done:
+    pop bc                      ; BC = len
+    ex de, hl
     add hl, bc                  ; HL = dst + len
-    scf
+    pop af                      ; P/V = IFF2
+    scf                         ; keeps P/V
+    ret po
+    ei
     ret

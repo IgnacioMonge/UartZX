@@ -1,6 +1,8 @@
 ; Optional ZX Spectrum Next Hardware IM2 UART0 RX interrupt ring feeder.
 ; Include after next_core.inc, next_read_block_now.inc, ring256.inc and
 ; next_ring256_fast.inc. Requires next_vars.inc and ring256_vars.inc.
+; Of ring256.inc the ISR needs ring256_free.inc alone; the program adds
+; ring256_init.inc and what it reads with (ring256_pop.inc, ring256_read.inc).
 ;
 ; Hardware model & integration notes (ZX Spectrum Next core >= 3.02.00):
 ;   - Caller owns NextReg 0xC0 (Hardware IM2 enable + vector LSB bits 7..5),
@@ -44,6 +46,8 @@
 ;   uart_im2_rx_isr   Hardware IM2 ISR entry for UART0 Rx. Preserves AF, BC,
 ;                     DE, HL, NEXTREG_SELECT (0x243B), IX, IY; clears HW IM2
 ;                     state via Early-RETI before drain and exits via EI ; RET.
+;                     Stack: 24 bytes at most, the interrupted PC included
+;                     (22 below it, reached when a status read latches an error).
 
 NEXTREG_INT_EN_2     EQU 0xC6
 NEXTREG_INT_STAT_2   EQU 0xCA
@@ -68,9 +72,8 @@ uart_im2_enable:
     or d
     out (c), a
     pop af
-    jp po, uart_im2_en_done
+    ret po
     ei
-uart_im2_en_done:
     ret
 
 uart_im2_rx_isr:

@@ -111,6 +111,15 @@ uint16_t test_divmmc_ring(void) {
     if (uartzx_ring_pop() != 0x41) return 7;
     uartzx_ring_clear();
     if (uartzx_ring_used() != 0u) return 8;
+    if (uartzx_ring_read(rx_buf, 300u) != 0u) return 9;
+    uartzx_ring_push(0x21u);
+    uartzx_ring_push(0x22u);
+    uartzx_ring_push(0x23u);
+    if (uartzx_ring_read(rx_buf, 0u) != 0u) return 10;
+    if (uartzx_ring_read(rx_buf, 2u) != 2u || rx_buf[0] != 0x21u || rx_buf[1] != 0x22u) return 11;
+    rx_buf[1] = 0xEEu;
+    if (uartzx_ring_read(rx_buf, 300u) != 1u || rx_buf[0] != 0x23u || rx_buf[1] != 0xEEu) return 12;
+    if (uartzx_ring_used() != 0u) return 13;
     return 0u;
 }
 """
@@ -133,6 +142,9 @@ uint16_t test_next_init_and_tx(void) {
     uartzx_set_baud(uartzx_baud_2000000);
     if (uartzx_baud_khz_2000000[7] != 1929u) return 1;
     if (uartzx_baud_khz_1152000[0] != 1167u) return 2;
+    if (uartzx_baud_19200[7] != 1406u || uartzx_baud_38400[7] != 703u) return 20;
+    if (uartzx_baud_460800[7] != 59u || uartzx_baud_921600[7] != 29u) return 21;
+    if (uartzx_baud_576000[7] != 47u) return 22;
 
     uartzx_flow_enable();
     uartzx_flow_disable();

@@ -321,7 +321,7 @@ the three drivers agree on and from the AY-3-8912 register set.
 | CTS level between reads | low after init (upstream, NetManZX), high (BitStream) | High | The ESP keeps its data until somebody reads |
 | Init waits 255 frames (upstream, NetManZX) or 50 (BitStream) | | Dropped | Waiting for the ESP to boot is the application's; stale input goes with `uart_flush` |
 | Speed command sent by init | upstream, NetManZX, BitStream | Moved to `ay_speed.inc`, never called by the driver | It rewrites the ESP's flash and changes its rate for every other interface |
-| Speed command at 30 T-states per bit | upstream (unrolled, 1680 bytes of code) | Taken, in 80 bytes of code | The 115200 baud of a factory ESP. Nine bits per character are written out and the stop bit carries the loop, so every bit uses the same port address as upstream |
+| Speed command at 30 T-states per bit | upstream (unrolled, 1680 bytes of code) | Taken, in 126 bytes with its text | The 115200 baud of a factory ESP. Nine bits per character are written out and the stop bit carries the loop, so every bit uses the same port address as upstream. The ten port values of a character are built on the stack from the command text during the previous stop bit, which may be any length; 1.0.0 stored them in a 280-byte table |
 | Speed command in a counted loop | NetManZX (56 T-states per bit), BitStream (65) | Dropped | 62,500 and 53,846 baud at 3.5 MHz: no ESP rate. See below |
 | Bit delay in a variable | NetManZX (initialised data), BitStream (set by init) | Constant `UART_BIT_DELAY` | No application changes it; the state becomes zero-initialised |
 | Ready by sampling the line | BitStream | Dropped | With CTS high the line is idle; a start bit caught by a sample is already too late to read |
@@ -352,7 +352,7 @@ T-states measured by the tests on the Python `z80` emulator.
 
 | | Canonical | Copied NetManZX driver |
 |---|---|---|
-| Size (including state) | 438 bytes, plus 350 for `ay_speed.inc` | 656 bytes |
+| Size (including state) | 438 bytes, plus 126 for `ay_speed.inc` | 656 bytes |
 | TX bit | 370 | 370 |
 | `uart_write` | 4227 | not measured |
 | `uart_read`, byte | 5483 | not measured |
@@ -367,7 +367,10 @@ T-states measured by the tests on the Python `z80` emulator.
   at seven phases (353.5 to 383.6 T) and a byte caught by the late samples
   (352.5 to 386.7 T). Before the stop-bit check the same method gave 354.1
   to 383.3 T. The NetManZX figure comes from the earlier method.
-- The whole speed command takes 8802 T-states.
+- The whole speed command takes 21,864 T-states (6.2 ms at 3.5 MHz) with
+  interrupts off and 12 bytes of stack. With the stored port values of 1.0.0
+  it took 8802: the difference is stop-bit time spent building the next
+  character.
 
 ### What adopting it changes in each application
 

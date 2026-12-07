@@ -1,54 +1,39 @@
-; z88dk C binding object for divMMC / ZX-Uno (divTIESUS, ZX-Uno).
+; z88dk C binding object for divMMC / ZX-Uno (divTIESUS, ZX-Uno): every module of
+; uartzx_divmmc.lst in one object, so all of it is linked. Build the library
+; from that list instead to link only what the program calls (README.md).
 
-    SECTION code_user
-
-    INCLUDE "divmmc.inc"
-    INCLUDE "divmmc_try_write_fast.inc"
-    INCLUDE "send.inc"
-    INCLUDE "ring256.inc"
-    INCLUDE "uartzx_common.inc"
-
-    PUBLIC _uartzx_write, _uartzx_try_write, _uartzx_write_block, _uartzx_ring_drain
-
-_uartzx_write:
-    call uart_write_fast        ; fastcall byte is already in L
-    ld hl, 0
-    ret nc
-    inc l
-    ret
-
-_uartzx_try_write:
-    call uart_try_write_fast    ; fastcall byte is already in L
-    ld hl, 0                    ; preserves CF, Z and S
-    ret nc                      ; 0: accepted
-    jr z, uartzx_divmmc_tw_fail
-    ld l, 1                     ; preserves Z and S
-    ret p                       ; 1: TX busy, RX empty
-    ld l, 0x81                  ; 0x81: TX busy, RX byte waiting
-    ret
-uartzx_divmmc_tw_fail:
-    ld l, 2                     ; 2: previous failure latched
-    ret
-
-_uartzx_write_block:
-    pop hl                      ; return address
-    pop bc                      ; BC = len
-    ex (sp), hl                 ; HL = buf, return address on SP
-    push bc
-    call uart_write_block       ; BC = bytes remaining
-    pop hl
-    or a
-    sbc hl, bc
-    ret
-
-_uartzx_ring_drain:
-    ld b, l
-    call uart_ring_drain
-    ld l, a
-    ld h, 0
-    ret
-
-    SECTION bss_user
-
-    INCLUDE "divmmc_vars.inc"
-    INCLUDE "ring256_vars.inc"
+    INCLUDE "lib/divmmc_core.asm"
+    INCLUDE "lib/divmmc_vars.asm"
+    INCLUDE "lib/divmmc_write.asm"
+    INCLUDE "lib/divmmc_ready.asm"
+    INCLUDE "lib/divmmc_flush.asm"
+    INCLUDE "lib/divmmc_read_block.asm"
+    INCLUDE "lib/divmmc_try_write_fast.asm"
+    INCLUDE "lib/send_string.asm"
+    INCLUDE "lib/send_block.asm"
+    INCLUDE "lib/ring256_init.asm"
+    INCLUDE "lib/ring256_used.asm"
+    INCLUDE "lib/ring256_free.asm"
+    INCLUDE "lib/ring256_push.asm"
+    INCLUDE "lib/ring256_pop.asm"
+    INCLUDE "lib/ring256_drain.asm"
+    INCLUDE "lib/ring256_read.asm"
+    INCLUDE "lib/ring256_vars.asm"
+    INCLUDE "lib/c_read.asm"
+    INCLUDE "lib/c_read_raw.asm"
+    INCLUDE "lib/c_ready.asm"
+    INCLUDE "lib/c_flush.asm"
+    INCLUDE "lib/c_read_block.asm"
+    INCLUDE "lib/c_write_string.asm"
+    INCLUDE "lib/c_ring_init.asm"
+    INCLUDE "lib/c_ring_used.asm"
+    INCLUDE "lib/c_ring_free.asm"
+    INCLUDE "lib/c_ring_push.asm"
+    INCLUDE "lib/c_ring_pop.asm"
+    INCLUDE "lib/c_ring_read.asm"
+    INCLUDE "lib/c_tx_failed.asm"
+    INCLUDE "lib/c_write_block.asm"
+    INCLUDE "lib/c_ring_drain.asm"
+    INCLUDE "lib/c_write_divmmc.asm"
+    INCLUDE "lib/c_try_write_divmmc.asm"
+    INCLUDE "lib/c_rx_errors_divmmc.asm"

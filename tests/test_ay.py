@@ -487,7 +487,8 @@ class Ay(unittest.TestCase):
         uart = self.esp()
         uart.reg = 3  # something else selected another AY register
         uart.ports.clear()
-        took = d.call("uart_esp_set_9600")
+        took = d.call("uart_esp_set_9600", de=0x5AA5)
+        self.assertEqual(d.m.d, 0x5A)  # the contract destroys A, BC, E and HL only
         for clock in (3_500_000, 3_546_900):
             self.assertEqual(uart.sent(clock / 115200), COMMAND)
         edges = [at for at, _ in uart.tx]
@@ -495,7 +496,10 @@ class Ay(unittest.TestCase):
         self.assertEqual(uart.ports, {0xFFFD, 0xBEFD})  # OUTI puts B-1 on the bus
         self.assertEqual((uart.cts_falls, uart.regs[14], uart.regs[3]), (0, IDLE, 0))
         self.assertTrue(d.m.iff1)
-        self.assertLess(took, 9000)
+        # Interrupts stay off for the whole call. The ten port values of each
+        # character are built on the stack during the previous stop bit.
+        self.assertLess(took, 22500)
+        self.assertEqual(d.m.sp, 0xFF02)
 
     def test_send_helpers(self):
         d = self.d
@@ -505,6 +509,25 @@ class Ay(unittest.TestCase):
         self.assertEqual((d.carry, uart.sent()), (False, b"AT+GMR\r\n"))
         d.call("uart_write_block", hl=0xC100, bc=4)
         self.assertEqual((d.carry, d.m.bc, uart.sent()), (False, 0, b"AT+GMR\r\nAT+G"))
+
+    def test_ring_over_the_bit_banged_read(self):
+        """The portable ring drains through uart_read here as on the other backends."""
+        uart = AyUart()
+        parts = ("ay_core.inc", "ring256.inc", "ring256_read.inc", "ay_vars.inc", "ring256_vars.inc")
+        d = Driver(parts, uart)
+        uart.interrupts = lambda: d.m.iff1
+        d.call("uart_init")
+        d.call("uart_ring_init", a=0xC8)
+        data = bytes((5 * i + 9) & 0xFF for i in range(20))
+        uart.feed(data)
+        d.call("uart_ring_drain", b=8)  # the budget stops it; the ESP holds the rest
+        self.assertEqual((d.m.a, d.carry), (8, False))
+        d.call("uart_ring_drain", b=255)
+        self.assertEqual((d.m.a, d.carry), (12, False))
+        d.call("uart_ring_read", hl=BUFFER, b=32)
+        self.assertEqual((d.m.a, d.m.hl), (20, BUFFER + 20))
+        self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 20]), data)
+        self.assertEqual((d.byte("uart_rx_errors"), uart.errors), (0, []))
 
 
 if __name__ == "__main__":

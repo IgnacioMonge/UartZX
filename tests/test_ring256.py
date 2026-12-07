@@ -58,6 +58,63 @@ class Ring256(unittest.TestCase):
                 }
                 self.assertGreaterEqual(symbols["uart_ring_head"], BSS)
 
+    def test_each_routine_is_a_leaf_and_the_whole_is_their_sum(self):
+        leaves = {"init": 11, "used": 9, "free": 10, "push": 25, "pop": 21, "drain": 58}
+        state = [source("next_vars.inc"), source("ring256_vars.inc")]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            core = len(sjasmplus(tmp, "core", [source("next_core.inc")] + state))
+            whole = [source("next_core.inc"), source("ring256.inc")] + state
+            split = [source("next_core.inc")] + [source(f"ring256_{leaf}.inc") for leaf in leaves] + state
+            image = sjasmplus(tmp, "whole", whole)
+            self.assertEqual(image, sjasmplus(tmp, "split", split))
+            self.assertEqual(image, z80asm(tmp, "z80", split))
+            self.assertEqual(len(image) - core, sum(leaves.values()))
+            for leaf, size in dict(leaves, read=30).items():
+                # drain and read call another leaf; every other one stands alone.
+                needs = {"drain": ["free"], "read": ["used"]}.get(leaf, [])
+                parts = [source("next_core.inc")] + [source(f"ring256_{n}.inc") for n in needs + [leaf]] + state
+                alone = sjasmplus(tmp, leaf, parts)
+                self.assertEqual(alone, z80asm(tmp, leaf + "_z80", parts))
+                self.assertEqual(len(alone) - core, size + sum(leaves[n] for n in needs), leaf)
+
+    def test_read_copies_in_order_across_the_wrap_and_frees(self):
+        parts = ("next_core.inc", "ring256.inc", "ring256_read.inc", "next_vars.inc", "ring256_vars.inc")
+        d = Driver(parts, NextUart())
+        d.call("uart_ring_init", a=RING_PAGE)
+        buf = 0xC400
+
+        d.call("uart_ring_read", hl=buf, b=10, ix=0x1234, iy=0x5678)  # empty ring
+        self.assertEqual((d.m.a, bool(d.m.f & 0x40), d.m.hl, d.m.ix, d.m.iy), (0, True, buf, 0x1234, 0x5678))
+
+        for i in range(250):  # move head and tail to 250, next to the page end
+            d.call("uart_ring_push", a=i)
+            d.call("uart_ring_pop")
+        data = bytes((3 * i + 7) & 0xFF for i in range(40))
+        for byte in data:
+            d.call("uart_ring_push", a=byte)
+
+        d.call("uart_ring_read", hl=buf, b=0)  # zero room copies nothing
+        self.assertEqual((d.m.a, bool(d.m.f & 0x40), d.m.hl), (0, True, buf))
+        d.m.memory[buf + 16] = 0xEE
+        took = d.call("uart_ring_read", hl=buf, b=16)  # capped by the room, across 0xFF -> 0x00
+        self.assertEqual((d.m.a, bool(d.m.f & 0x40), d.m.hl), (16, False, buf + 16))
+        self.assertEqual((bytes(d.m.memory[buf : buf + 16]), d.m.memory[buf + 16]), (data[:16], 0xEE))
+        d.call("uart_ring_used")
+        self.assertEqual(d.m.a, 24)
+        more = d.call("uart_ring_read", hl=buf, b=255)  # capped by what is queued
+        self.assertEqual(more - took, 37 * (24 - 16) + 1)  # 37 T-states a byte; the cap branch, 1
+        self.assertEqual((d.m.a, d.m.hl, bytes(d.m.memory[buf : buf + 24])), (24, buf + 24, data[16:]))
+        d.call("uart_ring_pop")
+        self.assertFalse(d.carry)
+
+        for i in range(255):  # a full ring leaves in one call
+            d.call("uart_ring_push", a=i ^ 0x5A)
+        d.call("uart_ring_read", hl=buf, b=255)
+        self.assertEqual((d.m.a, bytes(d.m.memory[buf : buf + 255])), (255, bytes(i ^ 0x5A for i in range(255))))
+        d.call("uart_ring_free")
+        self.assertEqual(d.m.a, 255)
+
     def test_push_pop_wraparound_capacity_and_abi(self):
         uart = NextUart()
         d = Driver(("next_core.inc", "ring256.inc", "next_vars.inc", "ring256_vars.inc"), uart)

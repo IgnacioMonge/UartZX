@@ -1,5 +1,6 @@
 ; Optional fast Next RX ring drain (~66 T/byte via uart_read_block_now).
-; Include after next_core.inc, next_read_block_now.inc and ring256.inc.
+; Include after next_core.inc, next_read_block_now.inc and ring256.inc, or in
+; place of the whole ring256.inc the one leaf called here: ring256_free.inc.
 ; Requires ring256_vars.inc and next_vars.inc.
 ;
 ;   uart_ring_drain_fast  B = max bytes (0 = none, 1..255). Reads up to

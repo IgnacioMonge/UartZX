@@ -1,0 +1,8 @@
+; UartZX z88dk library module: C wrapper, uartzx_ring_free.
+    INCLUDE "lib/uartzx_syms.inc"
+    SECTION code_user
+_uartzx_ring_free:
+    call uart_ring_free
+    ld l, a
+    ld h, 0
+    ret

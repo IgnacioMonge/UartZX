@@ -9,10 +9,86 @@ from its first release.
 
 ### Added
 
+- `z88dk` libraries that link only what a program calls. Each backend is a
+  list of modules, one per driver leaf and one per C function
+  (`bindings/z88dk/uartzx_next.lst`, `uartzx_divmmc.lst`, `uartzx_ay.lst`,
+  sources in `bindings/z88dk/lib/`): build the list into a library once and
+  link it with `-l`. A C program that calls `uartzx_init`, `uartzx_write` and
+  `uartzx_read` (`zsdcc`) grows by `88 B` on divMMC, `234 B` on Next and
+  `358 B` on AY, against `568 B`, `1477 B` and `933 B` with the single
+  objects. The libraries also serve assembly programs built with
+  `z88dk-z80asm`.
+- `z88dk` C bindings for the AY backend (`uartzx_ay.lst`, `uartzx_ay.asm`),
+  with `uartzx_init_keep_mixer()` and `uartzx_esp_set_9600()`. Verified with
+  `sccz80` and `zsdcc` (`sdcc_iy`, `sdcc_ix`) on the AY model, not on
+  hardware.
+- `uartzx_rx_errors()` and `UARTZX_ERR_RECOVERY` for every backend in
+  `uartzx.h`; divMMC, whose UART reports no receive errors, returns `0`.
+- Self-sizing includes for `sjasmplus`: `src/next_auto.inc`,
+  `src/divmmc_auto.inc` and `src/ay_auto.inc` assemble the core and, through
+  `IFUSED`, only the optional leaves whose entry points the program
+  references. The bytes are those of the same leaves included by hand.
+- Each routine of the 256-byte ring as a leaf of its own
+  (`src/ring256_init.inc`, `_used`, `_free`, `_push`, `_pop`, `_drain`);
+  `ring256.inc` still includes them all. The Next IM2 receiver now needs
+  `42 B` of ring code instead of `134 B`.
+- `uart_ring_read` (`src/ring256_read.inc`, `30 B`) and `uartzx_ring_read()`:
+  copy up to `B` queued bytes out of the ring in one call, `37 T` a byte.
+- Optional Next divisor tables for 19200, 38400, 460800 and 921600 baud
+  (`src/next_baud_<rate>.inc`, `16 B` each): nearest divisors for the eight
+  video timings, worst rate error −0.69 % at 460800 and −1.36 % at 921600.
+  The z88dk binding exports them as `uartzx_baud_<rate>`. Not validated on
+  hardware.
 - Optional Next divisor table for 576000 baud (`src/next_baud_576000.inc`,
   `16 B`): nearest divisors for the eight video timings, worst rate error
   −0.79 % (−0.27 % over HDMI). The z88dk binding exports it as
   `uartzx_baud_576000`. Not yet validated on hardware.
+- Tests for the above, and three new pins: the exact bytes
+  `uart_dma_read_block` writes to the `zxnDMA` port, the stack the IM2 ISR
+  uses (`24 B` at most, the interrupted PC included; now stated in its
+  header), and the ring on the AY backend.
+- A dated survey of other published Spectrum UART drivers in
+  [docs/external-comparisons.md](docs/external-comparisons.md#7-survey-of-other-published-drivers-2026-12-07),
+  marked as unpinned and unverified against raw source.
+
+### Changed
+
+- `uart_dma_read_block` (`src/next_dma_block.inc`) shrinks from `123 B` to
+  `105 B`, and its code around a burst from 559–573 T to 470–483 T. Every
+  port access and every result equalled the 1.0.0 routine in a one-off
+  differential run of 480 cases, which is not kept in the repository; the
+  suite pins the bytes written to the `zxnDMA` port. The new register flow
+  has not run on hardware.
+- `src/next_im2_ring.inc` shrinks from `93 B` to `91 B`: `uart_im2_enable`
+  restores the interrupt state with `ret po`.
+- `uart_esp_set_9600` (`src/ay_speed.inc`) shrinks from `350 B` to `126 B`.
+  The port values of a character are built on the stack during the previous
+  stop bit instead of being stored. The call now keeps interrupts off for
+  21,864 T (6.2 ms at 3.5 MHz; 8802 T before) and uses `12 B` of stack. Bit
+  timing and register contract are unchanged.
+- The single objects `uartzx_next.asm` and `uartzx_divmmc.asm` are now made
+  of the library modules and include every one of them, the new tables and
+  ring routines too: the same C program is `107 B` larger on Next and `51 B`
+  larger on divMMC than with 1.0.0. Link the library to avoid it.
+- The bindings export the assembly names (`uart_*`, `UART_*`, `NEXTREG_*`)
+  as public symbols; 1.0.0 exported only `_uartzx_*`.
+- The READMEs (four languages), `bindings/z88dk/README.md`,
+  `docs/integration.md` and `docs/design.md` describe the above with
+  measured sizes.
+
+### Removed
+
+- `bindings/z88dk/uartzx_common.inc`: its wrappers are now separate modules
+  in `bindings/z88dk/lib/`. A build that included that file directly must
+  link the library or one of the single objects.
+
+### Fixed
+
+- The README rows for the Next ring paths left out `next_read_block_now.inc`
+  (`29 B`), which `uart_ring_drain_fast` calls: a program built from them
+  did not assemble, and their totals were `29 B` short.
+- `bindings/z88dk/README.md` left `uartzx_baud_576000` out of its list of
+  baud tables.
 
 ## [1.0.0] - 2026-12-02
 

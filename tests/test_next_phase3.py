@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness import ORG, ROOT, Driver, assemble, sjasmplus, source, z80asm
+from harness import ORG, ROOT, STACK, Driver, assemble, sjasmplus, source, z80asm
 from test_next import BUFFER, FRAMING, NextUart
 
 BSS = 0xD000
@@ -20,6 +20,7 @@ class ZxnDmaNextUart(NextUart):
         super().__init__()
         self.memory = memory
         self.dma_transfers = []
+        self.dma_writes = []  # (port, value) of every write to the zxnDMA port
         self._dma_reset()
 
     def _dma_reset(self):
@@ -107,6 +108,7 @@ class ZxnDmaNextUart(NextUart):
 
     def out(self, port, value):
         if (port & 0xFF) == 0x6B:
+            self.dma_writes.append((port, value))
             self._advance()
             self._dma_write(value)
             return
@@ -144,12 +146,12 @@ class NextPhase3(unittest.TestCase):
     def test_assembly_parity_sizes_and_separate_object_link(self):
         cases = (
             ("next_dma_block", ("next_core.inc", "next_dma_block.inc"), ("next_vars.inc",),
-             ("uart_init", "uart_dma_read_block"), 209 + 123),
+             ("uart_init", "uart_dma_read_block"), 209 + 105),
             ("next_im2_ring", ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
                                "next_ring256_fast.inc", "next_im2_ring.inc"),
              ("next_vars.inc", "ring256_vars.inc"),
              ("uart_init", "uart_ring_init", "uart_im2_enable", "uart_im2_disable", "uart_im2_rx_isr"),
-             209 + 29 + 134 + 72 + 93),
+             209 + 29 + 134 + 72 + 91),
         )
         for name, code_parts, var_parts, pubs, expected_code in cases:
             with self.subTest(leaf=name), tempfile.TemporaryDirectory() as tmp:
@@ -207,7 +209,7 @@ class NextPhase3(unittest.TestCase):
         d.call("uart_dma_read_block", hl=BUFFER, bc=500, ix=0x1234, iy=0x5678)
         self.assertEqual((d.carry, d.m.hl, d.m.bc, d.m.iff1, d.m.ix, d.m.iy),
                          (False, BUFFER, 0, False, 0x1234, 0x5678))
-        self.assertEqual(uart.dma_transfers, [])
+        self.assertEqual((uart.dma_transfers, uart.dma_writes), ([], []))
 
         # At RX_NEAR_FULL (383 + 17 = 400 bytes), room=500 clamps to 384; tail finishes 16 bytes.
         payload = bytes((i * 3 + 1) & 0xFF for i in range(400))
@@ -218,6 +220,10 @@ class NextPhase3(unittest.TestCase):
         self.assertEqual((d.carry, d.m.hl, d.m.bc, d.m.iff1, d.m.ix, d.m.iy),
                          (True, BUFFER + 384, 384, True, 0x1234, 0x5678))
         self.assertEqual(uart.dma_transfers, [("rx", 0x143B, BUFFER, 384)])
+        # The program validated on a physical Next, write for write: port, order and values.
+        self.assertEqual(uart.dma_writes, [(0x006B, value) for value in (
+            0xC3, 0x7D, 0x3B, 0x14, 384 & 0xFF, 384 >> 8, 0x2C, 0x10, 0xAD,
+            BUFFER & 0xFF, BUFFER >> 8, 0x82, 0xCF, 0x87)])
 
         d.call("uart_read_block_now", hl=BUFFER + 384, b=16)
         self.assertEqual((d.carry, d.m.hl, d.m.d), (True, BUFFER + 400, 0))
@@ -241,6 +247,23 @@ class NextPhase3(unittest.TestCase):
         d.call("uart_dma_read_block", hl=BUFFER, bc=384)
         self.assertEqual((d.carry, d.io, d.m.bc), (False, 0, 0))
         self.assertEqual(uart.errors, [])
+
+    def test_im2_isr_stack_use(self):
+        parts = ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
+                 "next_ring256_fast.inc", "next_im2_ring.inc", "next_vars.inc", "ring256_vars.inc")
+        for name, feed, depth in (("bytes", b"abc", 18), ("framing error", [0x41, None, 0x42], 22)):
+            with self.subTest(name):
+                uart = NextIm2Uart()
+                d = Driver(parts, uart)
+                d.call("uart_init")
+                d.call("uart_ring_init", a=RING_PAGE)
+                uart.feed(feed)
+                d.elapsed += 100_000
+                d.m.memory[STACK - 64 : STACK] = bytes([0xA5]) * 64
+                d.call("uart_im2_rx_isr", iff1=False, iff2=False)
+                used = STACK - next(a for a in range(STACK - 64, STACK) if d.m.memory[a] != 0xA5)
+                # Below the interrupted PC, which the interrupt itself pushed: 24 bytes in all.
+                self.assertEqual(used, depth)
 
     def test_im2_enable_disable_and_isr_drain_wrap_ack_and_backpressure(self):
         uart = NextIm2Uart(int_en_2=0x54)

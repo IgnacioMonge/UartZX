@@ -16,10 +16,11 @@ Gemeinsame Z80-Assembler-UART-Treiber für ESP-Wi-Fi-Module und `z88dk`-C-Bindin
 
 | Ziel | Einzubindende Dateien | Code + Status | Hinweise |
 |---|---|---|---|
-| **C-Programm (`z88dk`: `sccz80`, `sdcc_iy`, `sdcc_ix`)** | [uartzx.h](bindings/z88dk/uartzx.h) + [uartzx_next.asm](bindings/z88dk/uartzx_next.asm) oder [uartzx_divmmc.asm](bindings/z88dk/uartzx_divmmc.asm) | Wrapper + ASM-Kern | Gesamte UART-Logik bleibt in Z80-ASM; siehe [z88dk C-Bindings](bindings/z88dk/README.md) |
+| **C-Programm (`z88dk`: `sccz80`, `sdcc_iy`, `sdcc_ix`)** | [uartzx.h](bindings/z88dk/uartzx.h) + die Bibliothek aus [uartzx_next.lst](bindings/z88dk/uartzx_next.lst), [uartzx_divmmc.lst](bindings/z88dk/uartzx_divmmc.lst) oder [uartzx_ay.lst](bindings/z88dk/uartzx_ay.lst) | Ab `+88 B` (divMMC), `+234 B` (Next), `+358 B` (AY) | Der Linker nimmt nur, was das Programm aufruft (Werte: `init` + `read` + `write`, `zsdcc`); gesamte UART-Logik bleibt in Z80-ASM; siehe [z88dk C-Bindings](bindings/z88dk/README.md) |
+| **ASM, der sich selbst zuschneidet (`sjasmplus`)** | `src/<backend>_auto.inc` + `src/<backend>_vars.inc` | Kern + referenzierte Module | `IFUSED` assembliert ein optionales Modul nur, wenn das Programm dessen Einsprungpunkt referenziert; dieselben Bytes wie bei Auswahl von Hand |
 | **Portabler ASM über Backends** | `src/<backend>.inc` + `src/send.inc` + `src/<backend>_vars.inc` | `180–459 B` + `1–3 B` | Identische Einsprungpunkte für divMMC, Next, AY |
-| **Next Massentransfer (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + (`next_dma_block.inc` RX oder `ring256.inc` + `next_ring256_fast.inc`) | `+123–206 B` | Bis `80,0 KiB/s` (`ring256`); CPU-TX (`uart_write_block_fast`) nutzen, niemals `zxnDMA`-TX auf `0x133B` |
-| **Next 50-Hz-Spiel / async IRQ-RX (`Core >= 3.02.00`)** | `ring256.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` | `+299 B` + `3 B` + `256 B` Ring | **0 % Polling in der Hauptschleife** per Early-RETI (`4096 B` getaktet = `291` IRQs / `0` Rearms); [Frame-Loop-Beispiel](examples/game_frame_loop.inc) |
+| **Next Massentransfer (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + RX per `next_dma_block.inc` oder per `next_read_block_now.inc` + `ring256_init.inc` + `ring256_free.inc` + `ring256_pop.inc` + `next_ring256_fast.inc` | `+234 B` (DMA) oder `+272 B` + `3 B` + `256 B` Ring | Bis `80,0 KiB/s` (`ring256`); CPU-TX (`uart_write_block_fast`) nutzen, niemals `zxnDMA`-TX auf `0x133B` |
+| **Next 50-Hz-Spiel / async IRQ-RX (`Core >= 3.02.00`)** | `next_read_block_now.inc` + `ring256_init.inc` + `ring256_free.inc` + `ring256_pop.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` | `+234 B` + `3 B` + `256 B` Ring | **0 % Polling in der Hauptschleife** per Early-RETI (`4096 B` getaktet = `291` IRQs / `0` Rearms); [Frame-Loop-Beispiel](examples/game_frame_loop.inc) |
 | **Classic mit knappem RAM oder Duplex** | `divmmc_fast_open.inc` + App-Fehlerhandler (`examples/classic_uart.inc`), plus `divmmc_try_write_fast.inc` für Duplex | `88 B` + `1 B` (`+25 B` Duplex) | Null interner TX-Stack, `143 T` pro bereitem Byte; [Duplex-Beispiel](examples/divmmc_duplex.inc) |
 | **AY ohne Musik-/Rauschstörung** | `ay_init_keep_mixer.inc` vor `ay_core.inc` | `+43 B` | Bewahrt PSG-Mixer-Bits außerhalb von Port A |
 
@@ -107,19 +108,21 @@ Statusdateien sind nullinitialisiert und gehören in `bss_user` (RAM):
 
 ### C (`z88dk`)
 
-`bindings/z88dk/uartzx.h` einbinden und genau einen Backend-Wrapper (`uartzx_next.asm` oder `uartzx_divmmc.asm`) mitlinken:
+`bindings/z88dk/uartzx.h` einbinden, die Bibliothek des Backends einmal aus seiner Modulliste (`uartzx_next.lst`, `uartzx_divmmc.lst` oder `uartzx_ay.lst`) bauen und linken: Ins Binary gelangen nur die Routinen, die das Programm aufruft.
 
 ```sh
-# ZX Spectrum Next (zsdcc, ohne IY) oder sccz80 (-clib=new)
-zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/bindings/z88dk \
-    main.c UartZX/bindings/z88dk/uartzx_next.asm -o app -create-app
+# Einmal pro Backend (next, divmmc oder ay); -O hält die Objekte aus UartZX heraus
+z88dk-z80asm -IUartZX/src -IUartZX/bindings/z88dk -Obuild/uartzx \
+    -xbuild/uartzx_next.lib @UartZX/bindings/z88dk/uartzx_next.lst
 
-# Classic Spectrum mit divMMC / ZX-Uno
-zcc +zx -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/bindings/z88dk \
-    main.c UartZX/bindings/z88dk/uartzx_divmmc.asm -o app -create-app
+# ZX Spectrum Next (zsdcc, ohne IY) oder sccz80 (-clib=new)
+zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk main.c -Lbuild -luartzx_next -o app -create-app
+
+# Classic Spectrum: divMMC / ZX-Uno (-luartzx_divmmc) oder AY (-luartzx_ay)
+zcc +zx -vn -clib=sdcc_iy -IUartZX/bindings/z88dk main.c -Lbuild -luartzx_divmmc -o app -create-app
 ```
 
-Siehe [bindings/z88dk/README.md](bindings/z88dk/README.md) für die C-API, den 256-Byte-Ringpuffer und das Ausdünnen optionaler Module.
+Siehe [bindings/z88dk/README.md](bindings/z88dk/README.md) für die C-API, den 256-Byte-Ringpuffer, gemessene Größen und den Ein-Objekt-Build früherer Versionen (`uartzx_<backend>.asm`).
 
 ### Minimale kompatible Auswahl
 
@@ -145,6 +148,7 @@ Für **AY-3-8912**:
 ```
 
 - **Minimaler Classic-Fast-TX (Eingabe in L):** `divmmc_fast.inc` nutzen (`uart_write_fast`: bewahrt `E`/`HL`, `0 B` interner TX-Stack, `143 T` pro bereitem Byte; siehe [examples/classic_uart.inc](examples/classic_uart.inc), gesamt `88 B`). Für verschachteltes RX/TX `divmmc_try_write_fast.inc` ergänzen ([Flag-Vertrag](docs/integration.md#interleaving-divmmc--zx-uno-rx-and-tx)).
+- **Den Assembler wählen lassen (`sjasmplus`):** `include "UartZX/src/<backend>_auto.inc"` anstelle der obigen Auswahl assembliert den Kern und nur die optionalen Module, deren Einsprungpunkte das Programm referenziert (`IFUSED`); dieselben `_vars.inc` ergänzen.
 - **Nicht mischen:** ein vollständiges Backend (`<backend>.inc`) darf nicht mit bereits enthaltenen Einzelmodulen kombiniert werden.
 
 ---
@@ -178,10 +182,11 @@ Jedes optionale Modul kostet die aufgeführten Code-Bytes und **0 B** zusätzlic
 | `<backend>_flush.inc` / `uart_flush` | `12 B` | `51 B` | `38 B` | Vollständiges Leeren + RX-Fehlerbereinigung |
 | `<backend>_read_block.inc` / `uart_read_block` | `55 B` | `44 B` | `11 B` | Begrenztes Block-Lesen |
 | `send.inc` (`send_string` `10 B` + `send_block` `14 B`) | `24 B` | `24 B` | `24 B` | Portabler String- und Block-Versand |
-| `ring256.inc` + `ring256_vars.inc` | `134 B + 3 B` | `134 B + 3 B` | — | Nicht-blockierender 255-Byte-Ring (`init/clear/used/free/push/pop/drain`) |
+| `ring256.inc` + `ring256_vars.inc` | `134 B + 3 B` | `134 B + 3 B` | `134 B + 3 B` | Nicht-blockierender 255-Byte-Ring; jede Routine ist auch ein Einzelmodul: `ring256_init.inc` `11 B`, `_used` `9 B`, `_free` `10 B`, `_push` `25 B`, `_pop` `21 B`, `_drain` `58 B` (braucht `_free`) |
+| `ring256_read.inc` / `uart_ring_read` | `30 B` | `30 B` | `30 B` | Kopiert bis zu `B` wartende Bytes in einem Aufruf aus dem Ring (`37 T/Byte`; braucht `ring256_used.inc`) |
 | `next_ring256_fast.inc` / `uart_ring_drain_fast` | — | `72 B` | — | Schneller Blocktransfer FIFO -> Ring |
-| `next_dma_block.inc` / `uart_dma_read_block` | — | `123 B` | — | `zxnDMA`-RX-Bursts (`384 B` bei `RX_NEAR_FULL`; nur RX) |
-| `next_im2_ring.inc` / `uart_im2_*` | — | `93 B` | — | Hardware-IM2-UART0-RX-ISR mit Early-RETI (`Core >= 3.02.00`) |
+| `next_dma_block.inc` / `uart_dma_read_block` | — | `105 B` | — | `zxnDMA`-RX-Bursts (`384 B` bei `RX_NEAR_FULL`; nur RX) |
+| `next_im2_ring.inc` / `uart_im2_*` | — | `91 B` | — | Hardware-IM2-UART0-RX-ISR mit Early-RETI (`Core >= 3.02.00`) |
 | `next_read_block_now.inc` / `uart_read_block_now` | — | `29 B` | — | Leert bis zu `B` Bytes, kehrt bei leerem FIFO zurück |
 | `next_write_block.inc` / `uart_write_block_fast` | — | `49 B` | — | Schneller CPU-Block-TX (`72 T/Byte` ohne Next-Waitstates) |
 | `next_try_write.inc` / `uart_try_write` | — | `32 B` | — | Nicht-blockierender Einzel-TX-Versuch |
@@ -191,19 +196,19 @@ Jedes optionale Modul kostet die aufgeführten Code-Bytes und **0 B** zusätzlic
 | `next_esp_reset.inc` | — | `31 B` | — | Klassischer ESP-Reset mit Frame-Warteschleife |
 | `next_flow.inc` / `uart_flow_enable`, `_disable` | — | `32 B` | — | Hardware-RTS/CTS-Steuerung (nach Board-/Core-Prüfung) |
 | `next_baud_khz.inc` | — | `32 B` | — | Effektive `AT+UART_CUR`-Raten per `NextReg 0x11 & 7` |
-| `next_baud_*.inc` (`9600`/`57600`/`230400`/`576000`/`1152000`/`2000000`) | — | je `16 B` | — | Optionale Teiler-Tabellen (`115200` steckt in `next_core.inc`) |
+| `next_baud_*.inc` (`9600`/`19200`/`38400`/`57600`/`230400`/`460800`/`576000`/`921600`/`1152000`/`2000000`) | — | je `16 B` | — | Optionale Teiler-Tabellen (`115200` steckt in `next_core.inc`) |
 | `ay_init_keep_mixer.inc` / `uart_init_keep_mixer` | — | — | `43 B` | Erhält bestehende AY-Ton-/Rausch-Bits |
-| `ay_speed.inc` / `uart_esp_set_9600` | — | — | `350 B` | Speichert `9600,8,1,0,2` dauerhaft im ESP-Flash |
+| `ay_speed.inc` / `uart_esp_set_9600` | — | — | `126 B` | Speichert `9600,8,1,0,2` dauerhaft im ESP-Flash (`6,2 ms` ohne Interrupts) |
 
 | Gesamtkonfiguration (Code + Status) | divMMC | Next | AY |
 |---|---:|---:|---:|
 | Minimaler kompatibler Kern | `77 + 1 B` | `209 + 2 B` | `332 + 3 B` |
 | Voll kompatibel (`<backend>.inc`) | `156 + 1 B` | `354 + 2 B` | `435 + 3 B` |
-| Voll + `send.inc` + alle optionalen Module/Tabellen | `205 + 1 B` | `719 + 2 B` (Polling-Kern) | `809 + 3 B` |
+| Voll + `send.inc` + alle optionalen Module/Tabellen | `205 + 1 B` | `783 + 2 B` (Polling-Kern) | `585 + 3 B` |
 
 ### Verträge und Hardware-Grenzen
 
-- **Quelltext-Portabilität:** `src/` nutzt ausschließlich gemeinsame Syntax von `sjasmplus` und `z88dk-z80asm` (keine lokalen Labels, Makros, Sections oder `#`-Literale). Keine Routine nutzt `IX` oder `IY`; nur AY nutzt `EXX`/`AF'`.
+- **Quelltext-Portabilität:** `src/` nutzt ausschließlich gemeinsame Syntax von `sjasmplus` und `z88dk-z80asm` (keine lokalen Labels, Makros, Sections oder `#`-Literale); nur die `*_auto.inc`-Selektoren sind `sjasmplus`-spezifisch (`IFUSED`). Keine Routine nutzt `IX` oder `IY`; nur AY nutzt `EXX`/`AF'`.
 - **divMMC / ZX-Uno:** 1-Byte-RX-Puffer; CTS am ESP **muss** aktiv sein (`AT+UART_CUR=115200,8,1,0,2`). ISRs mit `#FC3B`-Zugriff müssen den vorherigen Index wiederherstellen.
 - **ZX Spectrum Next:** Rahmen- oder Overflow-Fehler sperren `uart_read`, bis `uart_flush`/`uart_flush_budget` `2048` ruhige leere Samples sehen. `uart_write_block` liest beim Senden kein RX — folge [docs/integration.md#simultaneous-next-rx-and-tx](docs/integration.md#simultaneous-next-rx-and-tx) oder handle RTS/CTS aus ([examples/next_flow_uart.inc](examples/next_flow_uart.inc)).
 - **Next-Hardwaregrenzen (`Core 3.02.04` verifiziert):**
@@ -242,12 +247,12 @@ Hardware-Berichte und Messsonden:
 
 | Pfad | Aufgabe |
 |---|---|
-| `src/` | Z80-Treiberkerne, optionale Module, Baud-Tabellen und `*_vars.inc`-Statusdateien |
-| [bindings/z88dk/](bindings/z88dk/README.md) | `uartzx.h` und `uartzx_next.asm` / `uartzx_divmmc.asm` (`sccz80`, `zsdcc`) |
+| `src/` | Z80-Treiberkerne, optionale Module, selbstzuschneidende `*_auto.inc`-Includes, Baud-Tabellen und `*_vars.inc`-Statusdateien |
+| [bindings/z88dk/](bindings/z88dk/README.md) | `uartzx.h`, Modullisten `uartzx_<backend>.lst` für Bibliotheken, die nur Aufgerufenes linken, und Ein-Objekt-Wrapper `uartzx_<backend>.asm` (`sccz80`, `zsdcc`) |
 | `examples/` | [classic_uart.inc](examples/classic_uart.inc), [divmmc_duplex.inc](examples/divmmc_duplex.inc), [next_flow_uart.inc](examples/next_flow_uart.inc), [game_frame_loop.inc](examples/game_frame_loop.inc), [receive_once.inc](examples/receive_once.inc), Sonden-Quellen |
 | `docs/` | [design.md](docs/design.md), [integration.md](docs/integration.md), [dependency-integration.md](docs/dependency-integration.md), [baseline-review.md](docs/baseline-review.md), [sources.md](docs/sources.md), [external-comparisons.md](docs/external-comparisons.md), Hardware-Berichte |
 | `tools/` | `compare_ports.py` (Port-/T-State-Regressionsprüfung), `next_probe.py` (NEX-Telemetrie) |
-| `tests/` | Assembler-Parität, exakte HDL-Emulation, C-Bindings, Modularität und README-Tests (`185` Tests) |
+| `tests/` | Assembler-Parität, exakte HDL-Emulation, C-Bindings, Modularität und README-Tests (`194` Tests) |
 | [CHANGELOG.md](CHANGELOG.md) | Versions- und Hardware-Historie |
 
 UartZX vereint die UART-Treiber aus [NetManZX](https://github.com/IgnacioMonge/NetManZX) (abgeleitet von Alex Nihirashs [netman-zx](https://github.com/nihirash/netman-zx)), [BridgeZX](https://github.com/IgnacioMonge/BridgeZX), [SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx), [BitStream](https://github.com/IgnacioMonge/BitStream) und NetChessZX, abgeglichen gegen die veröffentlichten HDLs von [ZX-Uno](https://github.com/mcleod-ideafix/zxuno_spectrum_core), [divTIESUS](https://github.com/anarsoul/divtiesus_maple) und [ZX Spectrum Next](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA).

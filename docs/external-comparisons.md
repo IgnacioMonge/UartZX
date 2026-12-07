@@ -534,6 +534,76 @@ AY RX edge cases were executed; ZX-Uno control flow/state ownership was
 inspected against the already-tested current model. No complete Moon Rabbit
 build, emulator application run or physical timing sweep is claimed.
 
+## 7. Survey of other published drivers (2026-12-07)
+
+This section is weaker evidence than the six above and is kept apart for
+that reason. It is a search of public repositories for other Spectrum UART
+and ESP code, read through an automated summariser. No revision is pinned,
+no source was executed, and nobody confirmed the statements below against
+the raw files. It records what the search led UartZX to add and which gaps
+it did not find filled. It says nothing about those projects beyond the
+files it opened.
+
+### What was looked at
+
+| Project | Files opened | Why it is comparable |
+|---|---|---|
+| [NXFT](https://github.com/8-bit-retro/spectrum-next-file-transfer) | `next/src/uart.asm`, `docs/status.md` | Next UART in Z80 assembly called from z88dk C; its status page gives 460800 as the default rate and reports runs at 2 Mbaud |
+| [essszettt/lib](https://github.com/essszettt/lib), `libdrv` | `src/uart_*.c`, `inc/libuart.h` | z88dk C driver with one function per source file; divisor computed from the video-timing clock and the requested rate |
+| [next-http](https://github.com/remy/next-http) | `src/uart.asm`, `src/esp-timeout.asm` | Blocking byte I/O under a timeout; divisor table indexed by video timing |
+| [nxtp](https://github.com/Threetwosevensixseven/nxtp), [espupdate](https://github.com/Threetwosevensixseven/espupdate) | `src/asm/esp.asm` | ESP I/O inside an application; espupdate also flashes ESP firmware |
+| [zxn-wifiprn](https://github.com/taylorza/zxn-wifiprn) | `src/wifiprn_drv.asm` | NextZXOS printer driver over the UART |
+| uGoph, zxuno `esprst`, Lain, zxuno-irc | Their ZX-Uno UART files | The ZX-Uno register pair, polled for data ready and transmitter busy |
+| [wload](https://github.com/mcleod-ideafix/wload) | `wload.asm` | ZX-Uno loader with bounded waits |
+| [zx-uart-ay](https://codeberg.org/TIsland/zx-uart-ay) | `uart-ay.asm`, `uart-ay-hs.asm`, `cpuspeed.asm` | Serial over the AY port, with a receive-only routine at 115200 |
+
+### What UartZX took from it
+
+- **Rates.** Tables for 19200, 38400, 460800 and 921600 join the existing
+  ones. 460800 is the rate NXFT's status page gives as its default; a peer
+  at any of the four needed a hand-made table before.
+- **Paying only for what is called.** One function per file is what lets a
+  `libdrv` consumer link only what it uses. UartZX now gives the same result
+  with one library module per leaf and per C function, and `IFUSED` for
+  `sjasmplus` ([integration notes](integration.md#importing-only-what-is-called)).
+- **C bindings for the AY backend,** so that the three interfaces share one
+  header.
+
+### What it did not find elsewhere
+
+In the files opened, and only there:
+
+- receive errors latched on every receive path, block reads included;
+- a bounded transmit that reports failure by return code, in the same
+  library as latched receive errors, block I/O and C bindings;
+- tests that execute the Z80 code;
+- `zxnDMA` receive, or a receive ring fed by IM2, in a linkable library with
+  C bindings. Interrupt receive exists in UART.DRV (section 3);
+- one API over the Next, ZX-Uno/divMMC and AY interfaces.
+
+These are absences in a partial search, not proof that nobody has them.
+The search listed more projects than it opened: internet-nextplorer,
+NextRemoteMonitor, NDS-NextDevSystem, the Boriel libraries, zx-iptk and
+SnapZX among them.
+
+### What others do that UartZX leaves out
+
+- **A divisor computed at run time** for any rate (`libdrv`). UartZX keeps
+  one 16-byte table per standard rate and accepts a caller's own table.
+- **Layers above a transport:** paced transmission with a gap (NXFT), AT
+  reply classification (`libesp`, next-http), ESP firmware flashing
+  (espupdate), NextZXOS driver packaging (zxn-wifiprn).
+- **AY extras:** port B, a CPU-speed probe and the 115200 receive-only
+  routine of zx-uart-ay. No UartZX consumer needs them, and none could be
+  validated on hardware here.
+
+### Decision
+
+Keep the transport scope; add the tables and the packaging above. The
+search supports "no driver it opened combines these properties". It does
+not support "best available": it is partial, it rests on summaries, and the
+AY backend of UartZX has still not run on physical hardware.
+
 ## Adoption and evidence limits
 
 The operational additions are optional Next leaves: TX idle (13 code bytes)

@@ -115,8 +115,10 @@ ends in the jump to the failure destination, `divmmc_fast_open.inc` runs
 into whatever follows it. Neither includes another file, so the fast
 selection still builds without an include path. The compatible core
 composes the open one with the default destination and the optional
-preserving A adapter. There are no runtime
-options, indirect calls or preprocessor feature combinations.
+preserving A adapter. The leaves have no runtime
+options, indirect calls or preprocessor feature combinations; the optional
+`*_auto.inc` files, for `sjasmplus` only, select among them with `IFUSED`
+([below](#importing-only-what-is-called)).
 
 | divMMC file | Supplies | Code |
 |---|---|---:|
@@ -159,6 +161,38 @@ Next init selects ESP, resets the FIFOs, selects 8N1 and programs 115200.
 `uart_set_baud` reselects ESP and clears divisor bits 16..14 before writing
 the lower 14 bits through `0x143B`; keep ESP selected across both divisor
 writes.
+
+### Importing only what is called
+
+Three ways give a program the core plus the optional leaves it uses and
+nothing else. They emit the same driver bytes; the toolchain decides which
+one applies.
+
+| Toolchain | How | Who selects |
+|---|---|---|
+| Any | Include the leaves by hand, from the tables of the README | The programmer |
+| `sjasmplus` | `include "<backend>_auto.inc"` plus the state files | `IFUSED`: a leaf is assembled only when one of its entry points is referenced anywhere in the source or, inside a `MODULE`, in that module |
+| `z88dk`, C or assembly | Build `bindings/z88dk/uartzx_<backend>.lst` into a library and link it with `-l` | The linker: one module per leaf and per C function |
+
+The automatic includes hold no code and no options of their own. Each is
+the list of the leaves of one backend, a dependent before what it calls, so
+a single pass sees every reference; keep that order when adding a leaf.
+`tests/test_auto.py` compares 16 selections with the same leaves included by
+hand, byte for byte. State is never selected: include `<backend>_vars.inc`,
+and `ring256_vars.inc` when the ring is used.
+
+The library modules add what the shared leaves leave out on purpose:
+`SECTION code_user` or `bss_user`, and the `GLOBAL` declarations of
+`bindings/z88dk/lib/uartzx_syms.inc`. A constant is exported by the module
+that defines it and resolved at link time. An assembly program that calls
+`uart_init`, `uart_read` and `uart_write` links the core and its state, and
+no more (`tests/test_z88dk_lib.py`).
+
+The ring is split the same way. `ring256.inc` is the whole of it, 134 bytes;
+`ring256_init.inc`, `_used`, `_free`, `_push`, `_pop`, `_drain` and `_read`
+are its routines one by one. The Next interrupt receiver calls `_free`, and
+the program adds `_init` and what it reads with: 42 bytes of ring code with
+`_pop`.
 
 ## Classic fast contract and failure ownership
 

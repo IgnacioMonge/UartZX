@@ -1,32 +1,54 @@
 # z88dk C bindings (`uartzx.h`)
 
-Thin Z80 assembly ABI wrappers around `src/` for **divMMC / ZX-Uno** and
-**ZX Spectrum Next**, verified with `sccz80` (`-clib=new`), `zsdcc`
-(`-clib=sdcc_iy` and `-clib=sdcc_ix`). All driver logic stays in Z80 assembly.
+Thin Z80 assembly ABI wrappers around `src/` for **divMMC / ZX-Uno**,
+**ZX Spectrum Next** and **AY-3-8912**, verified with `sccz80` (`-clib=new`)
+and `zsdcc` (`-clib=sdcc_iy`, `-clib=sdcc_ix`). All driver logic stays in Z80
+assembly. Pick one backend per program.
 
-## Building
+## Building: link only what you call
 
-Include `uartzx.h` in your C sources and compile+link **one** backend `.asm`
-file with `-I` pointing to `bindings/z88dk` and `-Ca-I` pointing to both
-`src` and `bindings/z88dk`:
+Each backend is a list of small modules (`uartzx_next.lst`,
+`uartzx_divmmc.lst`, `uartzx_ay.lst`): one per driver leaf and one per C
+function. Build the list into a library once, then link it with `-l`: the
+linker takes the modules your program references, and what they need, and
+nothing else.
 
 ```sh
-# ZX Spectrum Next (zsdcc, IY-free)
-zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/bindings/z88dk \
-    main.c UartZX/bindings/z88dk/uartzx_next.asm -o app -create-app
+# Once per backend (next, divmmc or ay). -O keeps the objects out of UartZX.
+z88dk-z80asm -IUartZX/src -IUartZX/bindings/z88dk -Obuild/uartzx \
+    -xbuild/uartzx_next.lib @UartZX/bindings/z88dk/uartzx_next.lst
 
-# ZX Spectrum Next (sccz80)
-zcc +zxn -vn -clib=new -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/bindings/z88dk \
-    main.c UartZX/bindings/z88dk/uartzx_next.asm -o app -create-app
+# ZX Spectrum Next (zsdcc; use -clib=new for sccz80)
+zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk main.c -Lbuild -luartzx_next -o app -create-app
 
-# Classic Spectrum with divMMC / ZX-Uno (zsdcc_iy, zsdcc_ix, or new)
-zcc +zx -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/bindings/z88dk \
-    main.c UartZX/bindings/z88dk/uartzx_divmmc.asm -o app -create-app
+# Classic Spectrum with divMMC / ZX-Uno, or with the AY port (-luartzx_ay)
+zcc +zx -vn -clib=sdcc_iy -IUartZX/bindings/z88dk main.c -Lbuild -luartzx_divmmc -o app -create-app
 ```
 
-If you need a smaller binary on Next, copy `uartzx_next.asm` into your
-project and delete the optional `next_*.inc` and `next_baud_*.inc` lines you do
-not call.
+A program that calls only `uartzx_init`, `uartzx_write` and `uartzx_read`
+(`zsdcc`, measured against an empty `main`):
+
+| Backend | Library | Whole object | Saved |
+|---|---:|---:|---:|
+| divMMC / ZX-Uno | `+88 B` | `+568 B` | `480 B` |
+| ZX Spectrum Next | `+234 B` | `+1477 B` | `1243 B` |
+| AY-3-8912 | `+358 B` | `+933 B` | `575 B` |
+
+The library is plain `z80` code and also serves assembly programs built with
+`z88dk-z80asm`: reference `uart_init`, `uart_read`... as `EXTERN` and link
+with `-L<dir> -luartzx_<backend>`. The modules place code in `code_user` and
+state in `bss_user`.
+
+### Whole object
+
+`uartzx_next.asm`, `uartzx_divmmc.asm` and `uartzx_ay.asm` include every
+module of their list in one object, so all of it is linked whatever the
+program calls. They keep the build of earlier releases working:
+
+```sh
+zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/bindings/z88dk \
+    main.c UartZX/bindings/z88dk/uartzx_next.asm -o app -create-app
+```
 
 ## Contracts
 
@@ -38,6 +60,14 @@ not call.
   received, or `UARTZX_NO_BYTE` (`-1`) when empty or gated by an RX error.
 - **`uartzx_write()` / `uartzx_write_string()` / `uartzx_flush()` / `uartzx_flush_budget()`:**
   return `0` on success, `1` on failure/timeout.
+- **`uartzx_rx_errors()`:** the latched `UARTZX_ERR_*` bits; guarded reads report
+  nothing until a flush completes. Always `0` on divMMC, whose UART reports no
+  receive errors.
+- **AY backend:** a write cannot fail (`uartzx_write`, `uartzx_try_write` and
+  `uartzx_tx_failed` return `0`); every routine that touches the port returns
+  with interrupts enabled and uses the alternate registers; keep code and
+  stack in uncontended memory. `uartzx_init_keep_mixer()` and
+  `uartzx_esp_set_9600()` exist only here.
 - **`uartzx_try_write()`:** returns `UARTZX_TX_OK` (`0`), `UARTZX_TX_BUSY` (`1`),
   `UARTZX_TX_FAILED` (`2`), or on divMMC `UARTZX_TX_BUSY_RX` (`0x81`, meaning TX
   is busy and an RX byte is held ready for `uartzx_read()`).
@@ -46,16 +76,21 @@ not call.
   without touching the buffer; `room > 256` is clamped to `256` per call.
 - **`uartzx_write_block(buf, len)`:** returns the exact number of bytes
   accepted (`0..len`). On Next this uses `uart_write_block_fast`.
-- **Next baud tables:** pass `uartzx_baud_9600`, `uartzx_baud_57600`,
-  `uartzx_baud_115200`, `uartzx_baud_230400`, `uartzx_baud_1152000`, or
-  `uartzx_baud_2000000` to `uartzx_set_baud()`. Use `uartzx_baud_khz_1152000` /
+- **Next baud tables:** pass `uartzx_baud_9600`, `uartzx_baud_19200`,
+  `uartzx_baud_38400`, `uartzx_baud_57600`, `uartzx_baud_115200`,
+  `uartzx_baud_230400`, `uartzx_baud_460800`, `uartzx_baud_576000`,
+  `uartzx_baud_921600`, `uartzx_baud_1152000`, or `uartzx_baud_2000000` to
+  `uartzx_set_baud()`. From the library, only the tables the program names
+  are linked. Use `uartzx_baud_khz_1152000` /
   `uartzx_baud_khz_2000000` indexed by `NextReg 0x11 & 7` when configuring
   the ESP's `AT+UART_CUR` rate.
 - **256-byte RX ring (`uartzx_ring_*`):** pass a 256-byte-aligned buffer
   (`((uint16_t)buf & 0xFFu) == 0`, capacity 255 bytes). Portable C alignment:
   `static uint8_t raw[512]; uint8_t *ring = (uint8_t *)(((uint16_t)raw + 255u) & 0xFF00u);`.
   `uartzx_ring_drain(max_bytes)` drains up to `min(max_bytes, free)` bytes
-  without blocking (Next uses `uart_ring_drain_fast`; divMMC uses `uart_ring_drain`).
+  without blocking (Next uses `uart_ring_drain_fast`; divMMC and AY use `uart_ring_drain`).
+  `uartzx_ring_read(buf, room)` copies up to `min(room, 255)` queued bytes in
+  one call (`37 T` a byte) and returns the count.
 - **Next `zxnDMA` RX bursts (`uartzx_dma_read_block`):** transfers up to
   `384` RX bytes when `RX_NEAR_FULL` is set and no DMA audio/sprite user is
   active (hardware-verified on Next core `3.02.04`). Returns `0` below `384` B

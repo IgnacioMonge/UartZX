@@ -15,9 +15,13 @@ BACKENDS = {
     "next": (
         "next.inc",
         "next_baud_9600.inc",
+        "next_baud_19200.inc",
+        "next_baud_38400.inc",
         "next_baud_57600.inc",
         "next_baud_230400.inc",
+        "next_baud_460800.inc",
         "next_baud_576000.inc",
+        "next_baud_921600.inc",
         "next_baud_1152000.inc",
         "next_baud_2000000.inc",
         "next_read_block_now.inc",
