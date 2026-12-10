@@ -50,6 +50,10 @@ from its first release.
 - A dated survey of other published Spectrum UART drivers in
   [docs/external-comparisons.md](docs/external-comparisons.md#7-survey-of-other-published-drivers-2026-12-07),
   marked as unpinned and unverified against raw source.
+- `next_core_try.inc`: the Next core without the blocking `uart_write`, for
+  applications whose only single-byte transmitter is `uart_try_write`. With
+  `next_try_write.inc` it takes 183 B instead of 241 B; `next_core.inc` is
+  unchanged. [Integration](docs/integration.md#simultaneous-next-rx-and-tx)
 
 ### Changed
 

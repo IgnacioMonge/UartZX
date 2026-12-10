@@ -203,6 +203,7 @@ Cada hoja opcional suma los bytes indicados y **0 B** de RAM adicional salvo ind
 | Configuración total (código + estado) | divMMC | Next | AY |
 |---|---:|---:|---:|
 | Núcleo mínimo compatible | `77 + 1 B` | `209 + 2 B` | `332 + 3 B` |
+| Núcleo Next sin escritura bloqueante (`next_core_try.inc` + `next_try_write.inc`) | — | `183 + 2 B` | — |
 | Completo compatible (`<backend>.inc`) | `156 + 1 B` | `354 + 2 B` | `435 + 3 B` |
 | Completo + `send.inc` + todas las hojas/tablas/velocidad | `205 + 1 B` | `783 + 2 B` (polling) | `585 + 3 B` |
 

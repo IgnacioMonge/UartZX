@@ -460,9 +460,17 @@ blocking write failed; no status port is touched in that case. Busy never
 sets the TX failure latch. A/BC/DE/HL and IFF are preserved; cost is 32 code
 bytes and no state. Publish RX faults even when TX succeeds or is busy.
 
+If `uart_try_write` is the only single-byte transmitter, select
+`next_core_try.inc` instead of `next_core.inc`. It is the same code without
+the blocking `uart_write`: only the send and failure exits that
+`uart_try_write` shares remain. The core takes 151 B instead of 209 B, 183 B
+with `next_try_write.inc`, and a test holds the shared bytes alike.
+`next_write_block.inc` and `send.inc` call `uart_write` and need
+`next_core.inc`; `next_auto.inc` always includes `next_core.inc`.
+
 Use an application deadline/poll budget; on exhaustion invoke the existing
 TX failure/disconnect path and stop. One TX owner must serialize UART writes.
-The core's bounded blocking writer remains available, but its full timeout
+The bounded blocking writer of `next_core.inc` remains available, but its full timeout
 can itself exceed the RX FIFO's fill time. One-byte scheduling alone cannot
 guarantee RX continuity through a stuck transmitter. The regression services
 RX between immediate attempts with TX stuck full and preserves 1024 incoming

@@ -1,4 +1,5 @@
-; Optional immediate Next TX attempt; include after next_core.inc.
+; Optional immediate Next TX attempt; include after next_core.inc or
+; next_core_try.inc.
 ; uart_try_write: A = byte, CF=0 queued. CF=1 not sent: uart_tx_failed=0
 ; means temporarily full (retry after servicing RX); nonzero means an earlier
 ; uart_write failed (recover with uart_init). Busy never latches a TX failure.

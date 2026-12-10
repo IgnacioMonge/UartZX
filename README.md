@@ -203,6 +203,7 @@ Each optional code leaf adds the bytes below and **0 B** of extra RAM unless not
 | Configuration total (code + state) | divMMC | Next | AY |
 |---|---:|---:|---:|
 | Minimal compatible duplex core | `77 + 1 B` | `209 + 2 B` | `332 + 3 B` |
+| Next core without blocking writer (`next_core_try.inc` + `next_try_write.inc`) | — | `183 + 2 B` | — |
 | Compatible full include (`<backend>.inc`) | `156 + 1 B` | `354 + 2 B` | `435 + 3 B` |
 | Full + `send.inc` + all optional leaves/tables/speed | `205 + 1 B` | `783 + 2 B` (polling core) | `585 + 3 B` |
 

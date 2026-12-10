@@ -22,6 +22,8 @@ PARTS = (
        "next_tx_idle.inc", "next_baud_khz.inc", "next_flow.inc",
        "send.inc", "next_vars.inc")
 )
+# The core without the blocking writer, for consumers that only try writes.
+TRY_PARTS = ("next_core_try.inc", "next_try_write.inc", "next_read_block.inc", "next_vars.inc")
 # System clock per video timing (NextReg 0x11), from the core's nextreg.txt.
 CLOCKS = (28000000, 28571429, 29464286, 30000000, 31000000, 32000000, 33000000, 27000000)  # fmt: skip
 BYTE = 304  # T-states per byte: 115200 baud at 3.5 MHz
@@ -635,10 +637,14 @@ class Next(unittest.TestCase):
         self.assertEqual(uart.errors, [])
 
     def test_try_write_samples_once_and_distinguishes_busy_from_failure(self):
-        d, uart = self.d, self.uart
+        for parts in (PARTS, TRY_PARTS):
+            uart = NextUart()
+            self.check_try_write(Driver(parts, uart), uart, parts[0])
+
+    def check_try_write(self, d, uart, selection):
         for failed, full, sent, samples in ((0, False, True, 2), (0, True, False, 1),
                                             (1, False, False, 0), (2, False, False, 0)):
-            with self.subTest(failed=failed, full=full):
+            with self.subTest(selection=selection, failed=failed, full=full):
                 d.m.memory[d.symbols["uart_tx_failed"]] = failed
                 uart.tx_stuck = full
                 uart.feed([None])
@@ -658,10 +664,10 @@ class Next(unittest.TestCase):
                     self.assertEqual(d.byte("uart_rx_errors"), FRAMING)
 
     def test_try_write_allows_rx_service_while_tx_stays_full(self):
-        for spacing in (140, BYTE):
-            with self.subTest(spacing=spacing):
+        for parts, spacing in ((p, s) for p in (PARTS, TRY_PARTS) for s in (140, BYTE)):
+            with self.subTest(selection=parts[0], spacing=spacing):
                 uart = NextUart()
-                d = Driver(PARTS, uart)
+                d = Driver(parts, uart)
                 uart.tx_stuck = True
                 data = bytes((7 * i) & 255 for i in range(1024))
                 uart.feed(data, spacing=spacing)

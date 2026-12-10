@@ -13,6 +13,7 @@ from ay_model import AyUart
 
 BSS = 0xC000
 CORE = {"divmmc": 77, "next": 209, "ay": 332}
+NEXT_CORE_TRY = 151  # next_core.inc without the blocking writer
 COMPLETE = {"divmmc": 156, "next": 354, "ay": 435}
 ALL = {"divmmc": 205, "next": 783, "ay": 585}
 STATE = {"divmmc": 1, "next": 2, "ay": 3}
@@ -25,19 +26,22 @@ LEAVES = {
 }
 
 
-def link(tmp, backend, parts):
-    """An application references only init/read/write in a separate object.
+ENTRIES = ("uart_init", "uart_read", "uart_write")
+
+
+def link(tmp, backend, parts, entries=ENTRIES):
+    """An application references only `entries` in a separate object.
 
     The driver object must contain precisely the selected includes; the
     linker does not remove unreferenced functions inside that object.
     """
     (tmp / "caller.asm").write_text(
         f"SECTION code_user\nORG {ORG}\n"
-        "EXTERN uart_init, uart_read, uart_write\n"
-        "call uart_init\ncall uart_read\ncall uart_write\nret\n"
+        f"EXTERN {', '.join(entries)}\n"
+        + "".join(f"call {entry}\n" for entry in entries) + "ret\n"
         f"SECTION bss_user\nORG {BSS}\n"
     )
-    lines = ["SECTION code_user", "PUBLIC uart_init, uart_read, uart_write"]
+    lines = ["SECTION code_user", f"PUBLIC {', '.join(entries)}"]
     lines += [f'INCLUDE "{source(part)}"' for part in parts]
     lines += ["SECTION bss_user", f'INCLUDE "{source(backend + "_vars.inc")}"']
     assemble(
@@ -53,16 +57,16 @@ def link(tmp, backend, parts):
 
 
 class Modularity(unittest.TestCase):
-    def check_configuration(self, backend, parts, code):
+    def check_configuration(self, backend, parts, code, entries=ENTRIES):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             includes = [source(part) for part in parts + (backend + "_vars.inc",)]
             image = sjasmplus(tmp, "sj", includes)
             self.assertEqual(image, z80asm(tmp, "z80", includes))
             self.assertEqual(len(image), code + STATE[backend])
-            linked = link(tmp, backend, parts)
+            linked = link(tmp, backend, parts, entries)
             blocks, symbols = linked
-            self.assertEqual(len(blocks[ORG]), code + 10)  # caller costs 10 bytes
+            self.assertEqual(len(blocks[ORG]), code + 3 * len(entries) + 1)  # the caller
             self.assertEqual(len(blocks[BSS]), STATE[backend])
             for label in ("uart_ready", "uart_flush", "uart_read_block", "uart_try_write_fast",
                           "uart_read_block_now", "uart_try_write", "uart_flush_budget", "uart_tx_idle",
@@ -120,6 +124,28 @@ class Modularity(unittest.TestCase):
         self.check_configuration("ay", ("ay_init_keep_mixer.inc", "ay_core.inc"), CORE["ay"] + 43)
         # The fast sender does not pull in the generic block/string sender.
         self.check_configuration("next", ("next_core.inc", "next_write_block.inc"), CORE["next"] + 49)
+
+    def test_next_core_try_drops_only_the_blocking_writer(self):
+        # State first, so both cores address it alike.
+        core = Driver(("next_vars.inc", "next_core.inc"), NextUart())
+        lean = Driver(("next_vars.inc", "next_core_try.inc"), NextUart())
+        c, t = core.symbols, lean.symbols
+        start = c["uart_init"]
+
+        def code(d, begin, end):
+            return bytes(d.m.memory[begin:end])
+
+        # Same bytes up to the writer, then only its send and failure epilogues.
+        expected = (code(core, start, c["uart_write"])
+                    + code(core, c["uart_write_send"], c["uart_write_send"] + 6)
+                    + code(core, c["uart_write_failed"], c["uart_write_failed"] + 4))
+        self.assertEqual(code(lean, start, start + NEXT_CORE_TRY), expected)
+        self.assertEqual(t["uart_write_failed"] + 4 - start, NEXT_CORE_TRY)
+        self.assertNotIn("uart_write", t)
+        self.check_configuration(
+            "next", ("next_core_try.inc", "next_try_write.inc"), NEXT_CORE_TRY + 32,
+            entries=("uart_init", "uart_read", "uart_try_write"),
+        )
 
     def test_minimal_safety_does_not_depend_on_optional_code(self):
         d = Driver(("divmmc_core.inc", "divmmc_vars.inc"), NoUart())

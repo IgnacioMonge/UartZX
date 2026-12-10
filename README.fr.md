@@ -203,6 +203,7 @@ Chaque feuille optionnelle ajoute les octets ci-dessous et **0 B** de RAM suppl�
 | Configuration totale (code + état) | divMMC | Next | AY |
 |---|---:|---:|---:|
 | Noyau minimal compatible | `77 + 1 B` | `209 + 2 B` | `332 + 3 B` |
+| Noyau Next sans écriture bloquante (`next_core_try.inc` + `next_try_write.inc`) | — | `183 + 2 B` | — |
 | Complet compatible (`<backend>.inc`) | `156 + 1 B` | `354 + 2 B` | `435 + 3 B` |
 | Complet + `send.inc` + toutes options/tables/vitesse | `205 + 1 B` | `783 + 2 B` (polling) | `585 + 3 B` |
 

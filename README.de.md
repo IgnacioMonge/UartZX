@@ -203,6 +203,7 @@ Jedes optionale Modul kostet die aufgeführten Code-Bytes und **0 B** zusätzlic
 | Gesamtkonfiguration (Code + Status) | divMMC | Next | AY |
 |---|---:|---:|---:|
 | Minimaler kompatibler Kern | `77 + 1 B` | `209 + 2 B` | `332 + 3 B` |
+| Next-Kern ohne blockierendes Schreiben (`next_core_try.inc` + `next_try_write.inc`) | — | `183 + 2 B` | — |
 | Voll kompatibel (`<backend>.inc`) | `156 + 1 B` | `354 + 2 B` | `435 + 3 B` |
 | Voll + `send.inc` + alle optionalen Module/Tabellen | `205 + 1 B` | `783 + 2 B` (Polling-Kern) | `585 + 3 B` |
 
