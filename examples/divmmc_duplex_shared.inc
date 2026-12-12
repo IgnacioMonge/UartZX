@@ -6,8 +6,9 @@
 ; Exclusive UART access and ESP CTS required. Any ISR using ZXUNO_ADDR
 ; must restore the selection. Benchmark with your ESP: phase matters.
 ;
-; One clean, ready sample lets us select DATA once for both IN and OUT.
-; If RX has no room, leave the byte held and use the normal TX-only path.
+; Historical filename. Stagger RX and TX polls so each sees its own ready
+; edge. The two status selections have different timing on purpose.
+; With C=0 leave RX held. At most 16 status reads per pending TX byte.
 
 divmmc_duplex_send:
     ld a, b
@@ -20,82 +21,101 @@ divmmc_duplex_send:
 divmmc_duplex_next:
     push hl
     ld l, (hl)
-    ld h, 16                    ; status samples left for this TX byte
-divmmc_duplex_attempt:
+    ld h, UART_DATA_REG
     ld a, c
+    sub 1                       ; carry = no RX room, preserved by status setup
+    push bc
+    call divmmc_duplex_status
+    jr c, divmmc_duplex_tx_only
+    in a, (c)
+    add a, a
+    jr nc, divmmc_duplex_no_rx
+divmmc_duplex_rx:
+    dec b
+    out (c), h
+    inc b
+    in a, (c)
+    pop bc
+    ld (de), a
+    inc de
+    dec c
+    ld a, (uart_tx_failed)
     or a
-    jr z, divmmc_duplex_tx_only
+    jr nz, divmmc_duplex_unsent
     push bc
     ld bc, ZXUNO_ADDR
     ld a, UART_STAT_REG
     out (c), a
     inc b
     in a, (c)
-    rlca
-    rlca                        ; S from IN = RX pending, CF = TX busy
-    jp p, divmmc_duplex_no_rx
-
-divmmc_duplex_pair:
+    and UART_BYTE_SENDING
+    jr nz, divmmc_duplex_late_tx
+divmmc_duplex_commit:
     dec b
-    ld a, UART_DATA_REG
-    out (c), a
+    out (c), h
     inc b
-    in a, (c)                   ; CF still says whether this same port may take TX
-    jr c, divmmc_duplex_rxonly
     out (c), l
     pop bc
-    ld (de), a
-    inc de
-    dec c
-
 divmmc_duplex_accepted:
     pop hl
     inc hl
     djnz divmmc_duplex_next
     ret
 
-divmmc_duplex_rxonly:
+divmmc_duplex_unsent:
+    pop hl
+    scf
+    ret
+
+divmmc_duplex_tx_only:
+    in a, (c)
+    and UART_BYTE_SENDING
+    jr z, divmmc_duplex_commit
+    ld h, 14
+    jr divmmc_duplex_resample
+
+divmmc_duplex_late_tx:
+    ld h, 11                    ; reserve up to three RX polls and two TX polls
+divmmc_duplex_resample:
+    in a, (c)
+    and UART_BYTE_SENDING
+    jr nz, divmmc_duplex_try
+    ld h, UART_DATA_REG
+    jr divmmc_duplex_commit
+
+divmmc_duplex_no_rx:
+    in a, (c)
+    jp m, divmmc_duplex_rx
+    in a, (c)
+    jp m, divmmc_duplex_rx
+    and UART_BYTE_SENDING
+    jp z, divmmc_duplex_commit
+    ld h, 13
+divmmc_duplex_try:
+    call uart_try_write_fast
+    pop bc
+    jp nc, divmmc_duplex_accepted
+    jp z, divmmc_duplex_unsent
+    ld a, c
+    jp p, divmmc_duplex_count
+    or a
+    jr z, divmmc_duplex_count
+    push bc
+    ld bc, ZXUNO_REG
+    call uart_read_sampled
     pop bc
     ld (de), a
     inc de
     dec c
+divmmc_duplex_count:
+    nop                         ; keep last retry past one TX slot at 28 MHz
     dec h
-    jr z, divmmc_duplex_unsent
-    ; RX just released CTS. Give TX one try before looking for another byte.
-divmmc_duplex_tx_only:
+    jp z, divmmc_duplex_unsent
     push bc
-    call uart_try_write_fast
-    pop bc
-    jp nc, divmmc_duplex_accepted
-    dec h
-    jr nz, divmmc_duplex_attempt
-    jr divmmc_duplex_unsent
-
-divmmc_duplex_no_rx:
-    jr c, divmmc_duplex_busy
-    ; Only our OUT can start TX. Spend up to two remaining samples on late RX.
-    ; DEC H and IN preserve the clear carry from the TX-ready sample.
-    dec h
-    jr z, divmmc_duplex_commit
-    in a, (c)
-    jp m, divmmc_duplex_pair
-    dec h
-    jr z, divmmc_duplex_commit
-    in a, (c)
-    jp m, divmmc_duplex_pair
-divmmc_duplex_commit:
-    call uart_write_send
-    pop bc
-    jr divmmc_duplex_accepted
-
-divmmc_duplex_busy:
-    pop bc
-    dec h
-    jp z, divmmc_duplex_unsent  ; keep the last busy sample beyond 1 byte at 28 MHz
-    ld a, (uart_tx_failed)
-    or a
-    jr z, divmmc_duplex_attempt
-divmmc_duplex_unsent:
-    pop hl
-    scf
+    jr divmmc_duplex_try
+divmmc_duplex_status:
+    ld bc, ZXUNO_ADDR
+    ld a, UART_STAT_REG
+    out (c), a
+    inc b
     ret

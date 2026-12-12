@@ -6,7 +6,7 @@ Drivers UART compartidos en ensamblador Z80 para módulo Wi-Fi ESP y bindings C 
 
 | Backend | Hardware y baudios | Núcleo mínimo | Completo compatible | RAM estado | Verificación en hardware |
 |---|---|---:|---:|---:|---|
-| **divMMC / ZX-Uno** | `#FC3B`/`#FD3B` (divTIESUS, ZX-Uno), fijo `115200` | `77 B` | `156 B` | `1 B` | Spectrum físico (`3.5 MHz`): dúplex intercalado `8192 B` en `48` vs `95` frames (`0` errores) |
+| **divMMC / ZX-Uno** | `#FC3B`/`#FD3B` (divTIESUS, ZX-Uno), fijo `115200` | `77 B` | `156 B` | `1 B` | divTIESUS físico a 3,5 MHz · [dúplex sostenido](docs/divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12) `9,654 kB/s` por sentido (`+16,30%`) |
 | **ZX Spectrum Next** | UART interno `#133B`–`#163B`, `115200`–`2000000` | `209 B` | `354 B` | `2 B` | Next físico (`core 3.02.04`, `2 Mbaud`): batería `44/44`, dúplex `5 min`, anillo `80.0 KiB/s`, DMA RX, IM2 `47.06 KiB/s` |
 | **AY-3-8912** | Bit-banged puerto A, fijo `9600` (`48K`/`128K`) | `332 B` | `435 B` | `3 B` | Emulación exacta bit/frame (`48K`, `128K`, desvío ±2.5%); prueba física pendiente |
 
@@ -22,7 +22,7 @@ Drivers UART compartidos en ensamblador Z80 para módulo Wi-Fi ESP y bindings C 
 | **Transferencia masiva Next (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_vars.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + `next_read_block_now.inc` + RX con `next_dma_block.inc`, o con `ring256_init.inc` + `ring256_free.inc` + `ring256_used.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `ring256_vars.inc` | `+265 B` (DMA) o `+292 B` + `3 B` + anillo `256 B` | Usa TX por CPU. Recoge la cola de DMA con `uart_read_block_now` o lee lotes del anillo con `uart_ring_read`. |
 | **Recepción asíncrona en Next con IM2 (`core >= 3.02.00`)** | `next_core.inc` + `next_vars.inc` + `next_read_block_now.inc` + `ring256_init.inc` + `ring256_free.inc` + `ring256_used.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` + `next_im2_rx.inc` | `+294 B` + `3 B` + anillo `256 B` | La ISR se encarga de RX. Lee por bloques con `uart_ring_read` y [rearma bajo DI](examples/next_im2_rx.inc). |
 | **Sondeo en Next o Classic** | `GAME_RING_DRAIN` + `GAME_TRY_WRITE` + `game_frame_loop.inc` | `+29 B` | Una vez por cuadro solo para mensajes espaciados. A 2 Mbaud, atiende RX entre cuadros o negocia RTS/CTS. Ver [ejemplo de sondeo](examples/game_frame_loop.inc). |
-| **Classic con poca RAM o dúplex intercalado** | `divmmc_fast_open.inc` + fallo de app (`examples/classic_uart.inc`), añade `divmmc_try_write_fast.inc` en dúplex | `88 B` + `1 B` (`+25 B` dúplex) | [Estándar](examples/divmmc_duplex.inc) (`63 B`). [Selección compartida para dúplex sostenido](examples/divmmc_duplex_shared.inc) (`112 B`). |
+| **Classic con poca RAM o dúplex intercalado** | `divmmc_fast_open.inc` + fallo de app (`examples/classic_uart.inc`), añade `divmmc_try_write_fast.inc` en dúplex | `88 B` + `1 B` (`+25 B` dúplex) | [Estándar](examples/divmmc_duplex.inc) (`63 B`). [Dúplex rápido sostenido](examples/divmmc_duplex_shared.inc) (`157 B`). |
 | **AY conservando música/ruido** | `ay_init_keep_mixer.inc` antes de `ay_core.inc` | `+43 B` | Preserva bits del mezclador PSG fuera del puerto A |
 
 ---
@@ -239,7 +239,7 @@ python -m unittest discover tests
 ```
 
 Informes y sondas de hardware real:
-- [Comparativa hardware divMMC](docs/divmmc-ab.md) (`48` vs `95` frames a `3.5 MHz`). [Sondeo de estado, 3 de diciembre](docs/divmmc-ab.md#status-polling-comparison-2026-12-03) (`48`/`48`). [Estándar frente a selección compartida, 12 de diciembre](docs/divmmc-ab.md#shared-selection-on-divtiesus-2026-12-12) (`48`/`48`).
+- [Comparativa hardware divMMC](docs/divmmc-ab.md) (`48` vs `95` frames a `3.5 MHz`). [Sondeo de estado, 3 de diciembre](docs/divmmc-ab.md#status-polling-comparison-2026-12-03) (`48`/`48`). [Bucle compacto y rápido](docs/divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12) (`8,301` → `9,654 kB/s` por sentido).
 - [Sonda de telemetría Next](docs/next-probe.md) y [batería en un lanzamiento](docs/next-batch.md) (`44/44` casos + `5 min` dúplex a `115200` y `2 Mbaud`).
 - [CHANGELOG.md](CHANGELOG.md) con las mediciones por revisión, incluyendo Fase 2/3 en Next `3.02.04` (`80.0 KiB/s` `ring256`, `zxnDMA` RX, IM2 Early-RETI `3/3`).
 

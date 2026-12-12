@@ -1,0 +1,355 @@
+{
+  "source": "hardware",
+  "device": "Classic divTIESUS",
+  "snapshot": "DFAST12.SNA",
+  "date": "2026-12-12",
+  "base_revision": "69241d00e0bb25e841f9f011667a0986269816f2",
+  "image_sha256": "e186bf1563ecc9165e27edb184824219aa7b6e4ef482f39123a1ac6959af4521",
+  "source_sha256": {
+    "divmmc_duplex.inc": "c2574255607a4be86f7f83101ad8b124cfe676d9fa9d9c3714e31173574f49c9",
+    "divmmc_duplex_shared.inc": "774e56a9d859eb696057bc30b7a8c9c4af48661ee82354433cfa9a2532e5ee9a",
+    "divmmc_diag.asm": "d39bbef77eda34d6b28a3b98b7de71288024c108ba7cb406b369db47ed0f0163"
+  },
+  "routine_bytes": {
+    "A": 63,
+    "B": 157
+  },
+  "original_report_sha256": "b2c95697f3cce381a8821c60b3ba94fdc58efedbbdb89a4a03ea1ec46844ce98",
+  "capture_index_sha256": "be607116ceaa64af34a457c0c20e5995150c871f439e28cf538ea33773ddf22b",
+  "operator_display": "ACK 0B C7 00 OP 09",
+  "pc_valid": true,
+  "clean_eof": true,
+  "cpu_hz_nominal": 3500000,
+  "baud_requested": 115200,
+  "esp": [
+    "AT version:1.7.4.0(Jul  8 2020 15:53:04)",
+    "SDK version:3.0.5-dev(52383f9)",
+    "compile time:Aug 28 2020 14:37:33",
+    "+UART_CUR:115273,8,1,0,2"
+  ],
+  "clock": {
+    "valid": true,
+    "frames_valid": true,
+    "cpu_hz": 3500000,
+    "period_t": 70900.9375,
+    "start_residual": 1416,
+    "u_period": 15.0,
+    "u_residual": 77,
+    "deviations": [
+      27,
+      1,
+      21,
+      25,
+      27,
+      1,
+      21,
+      25
+    ],
+    "calibration": [
+      [
+        32367,
+        1416,
+        1067,
+        717,
+        368,
+        28
+      ],
+      [
+        32367,
+        1416,
+        1067,
+        717,
+        368,
+        28
+      ]
+    ]
+  },
+  "host_duration_s": 26.330453,
+  "timed_duration_s": 10.308534196428571,
+  "payload_per_direction": 81920,
+  "windows": [
+    {
+      "id": 0,
+      "variant": "RX",
+      "rx": 8192,
+      "tx": 0,
+      "frames": 41,
+      "residual": 1271,
+      "time_t": 2914188.4375,
+      "error_t": 819.0,
+      "speed_kB_s": 9.223837296897518,
+      "overlap": 0,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 1,
+      "variant": "A",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 404,
+      "time_t": 3453845.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.301472706505358,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 2,
+      "variant": "B",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 41,
+      "residual": 158,
+      "time_t": 2969838.4375,
+      "error_t": 819.0,
+      "speed_kB_s": 9.654397235203135,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 3,
+      "variant": "B",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 41,
+      "residual": 158,
+      "time_t": 2969838.4375,
+      "error_t": 819.0,
+      "speed_kB_s": 9.654397235203135,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 4,
+      "variant": "A",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 404,
+      "time_t": 3453845.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.301472706505358,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 5,
+      "variant": "B",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 41,
+      "residual": 158,
+      "time_t": 2969838.4375,
+      "error_t": 819.0,
+      "speed_kB_s": 9.654397235203135,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 6,
+      "variant": "A",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 404,
+      "time_t": 3453845.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.301472706505358,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 7,
+      "variant": "A",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 404,
+      "time_t": 3453845.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.301472706505358,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 8,
+      "variant": "B",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 41,
+      "residual": 158,
+      "time_t": 2969838.4375,
+      "error_t": 819.0,
+      "speed_kB_s": 9.654397235203135,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 9,
+      "variant": "A",
+      "rx": 4096,
+      "tx": 4096,
+      "frames": 34,
+      "residual": 850,
+      "time_t": 2438931.875,
+      "error_t": 714.0,
+      "speed_kB_s": 5.877982959241122,
+      "overlap": 2420,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 10,
+      "variant": "B",
+      "rx": 4096,
+      "tx": 4096,
+      "frames": 31,
+      "residual": 1164,
+      "time_t": 2210529.0625,
+      "error_t": 669.0,
+      "speed_kB_s": 6.485325274930648,
+      "overlap": 2420,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 11,
+      "variant": "TX",
+      "rx": 0,
+      "tx": 8192,
+      "frames": 39,
+      "residual": 289,
+      "time_t": 2821486.5625,
+      "error_t": 789.0,
+      "speed_kB_s": 9.526892793769951,
+      "overlap": 0,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 20,
+      "valid": true
+    }
+  ],
+  "pressure": [
+    {
+      "id": 9,
+      "calls": 32,
+      "rx_during_calls": 2420,
+      "pending_before_drain": 1676
+    },
+    {
+      "id": 10,
+      "calls": 32,
+      "rx_during_calls": 2420,
+      "pending_before_drain": 1676
+    }
+  ],
+  "zero_capacity_calls": 8,
+  "service_samples": {
+    "rx": {
+      "total": 511,
+      "used": 508,
+      "irq": 3,
+      "censored": 0,
+      "exclude_baseline": 63,
+      "fixed_service_t": [
+        308,
+        312
+      ]
+    },
+    "tx": {
+      "total": 512,
+      "used": 508,
+      "irq": 4,
+      "censored": 0,
+      "exclude_baseline": 63,
+      "fixed_service_t": [
+        308,
+        312
+      ]
+    }
+  },
+  "pairs": [
+    {
+      "ids": [
+        1,
+        2
+      ],
+      "order": "AB",
+      "gain_lower_kB_s": 1.3480413746033708,
+      "gain_kB_s": 1.352924528697777,
+      "gain_upper_kB_s": 1.3578079629433528,
+      "time_saved_s": 0.13828758928571427,
+      "throughput_gain_percent": 16.29740380447884
+    },
+    {
+      "ids": [
+        3,
+        4
+      ],
+      "order": "BA",
+      "gain_lower_kB_s": 1.3480413746033708,
+      "gain_kB_s": 1.352924528697777,
+      "gain_upper_kB_s": 1.3578079629433528,
+      "time_saved_s": 0.13828758928571427,
+      "throughput_gain_percent": 16.29740380447884
+    },
+    {
+      "ids": [
+        5,
+        6
+      ],
+      "order": "BA",
+      "gain_lower_kB_s": 1.3480413746033708,
+      "gain_kB_s": 1.352924528697777,
+      "gain_upper_kB_s": 1.3578079629433528,
+      "time_saved_s": 0.13828758928571427,
+      "throughput_gain_percent": 16.29740380447884
+    },
+    {
+      "ids": [
+        7,
+        8
+      ],
+      "order": "AB",
+      "gain_lower_kB_s": 1.3480413746033708,
+      "gain_kB_s": 1.352924528697777,
+      "gain_upper_kB_s": 1.3578079629433528,
+      "time_saved_s": 0.13828758928571427,
+      "throughput_gain_percent": 16.29740380447884
+    }
+  ],
+  "recommendation": "B",
+  "threshold_kB_s": 1
+}

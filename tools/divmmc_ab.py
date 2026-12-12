@@ -192,7 +192,7 @@ if __name__ == "__main__":
     )
     build.add_argument("--port", type=int, default=PORT)
     build.add_argument(
-        "--shared", action="store_true", help="compare standard and shared duplex"
+        "--shared", action="store_true", help="compare compact and fast duplex"
     )
     commands.add_parser("serve").add_argument("folder", type=Path)
     args = parser.parse_args()

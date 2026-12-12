@@ -1,1 +1,5 @@
 __pycache__/
+
+# Local divMMC captures include the session token, network settings and raw traffic.
+/work/diag*/
+/work/divmmc-*/

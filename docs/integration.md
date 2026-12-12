@@ -288,35 +288,46 @@ set and the latch is zero, HL still points to the byte to retry within the
 application's deadline. A nonzero latch requires application recovery.
 Continue servicing RX after TX finishes if the protocol expects more data.
 
-For sustained duplex, [the shared-selection version](../examples/divmmc_duplex_shared.inc)
-uses the same entry point. Include only one version after `divmmc_try_write_fast.inc`.
-It can read and write with a single DATA selection. With TX ready, RX room
-and no input yet, it checks STATUS up to twice more within the 16-sample
-budget. After reading while TX is busy, it tries TX once before checking RX
-again. This assumes exclusive UART access. In the [divTIESUS CPLD](https://github.com/anarsoul/divtiesus_maple/blob/77932b8/cpld/zxunouart.v#L66-L86)
-only a write starts TX. Any interrupt handler using another indexed register
-must restore the selection.
+For sustained duplex, use the [fast routine](../examples/divmmc_duplex_shared.inc).
+It exports the same `divmmc_duplex_send` entry. Choose **one** of the two
+includes. For a Classic build with the stock failure handler, use
 
-The 3.5 MHz model uses 115200 baud and honours CTS. With the first RX byte
-ready, the following rates cover 8192 B per direction in 128-byte chunks,
-including the final TX byte on the wire and any RX tail.
+```asm
+    include "src/divmmc_fast_open.inc"
+    include "src/divmmc_tx_fail.inc"
+    include "src/divmmc_try_write_fast.inc"
+    include "examples/divmmc_duplex_shared.inc"
+    include "src/divmmc_vars.inc"              ; once, in writable RAM
+```
 
-| Duplex routine | Code | Steady T per RX/TX pair | kB/s per direction |
+If your driver already includes `divmmc_try_write_fast.inc` and defines
+`uart_tx_failed`, add only the duplex include in the same module. The stock
+build above assembles to 247 B of code and one byte of writable state.
+
+The filename is historical. The fast loop checks RX and TX separately
+so that each poll sees its own ready bit.
+With RX space it can sample status up to three times for late input.
+It checks TX before writing and limits status reads to 16 per pending TX byte.
+Keep exclusive access to the UART, use separate buffers and enable ESP CTS.
+An interrupt handler that changes the indexed register must restore it.
+Consume any software-cached input first to preserve byte order.
+
+| Duplex routine | Code | Steady T per pair in the model | Hardware kB/s per direction |
 |---|---:|---:|---:|
-| Standard | 63 B | 420 | 8.326 |
-| Shared selection | 112 B | 382 | 9.154 |
+| Compact (`divmmc_duplex.inc`) | 63 B | 420 | 8.301 |
+| Fast (`divmmc_duplex_shared.inc`) | 157 B | 361 | 9.654 |
 
-Shared selection needs no extra state and uses at most six bytes of internal
-stack. In a separate 128-byte test it finished ahead of the standard routine
-at all 304 initial RX offsets (0–303 T), with 304 T between a read and the
-next arrival. The margin depends on CTS timing. With a fixed 350 T gap,
-shared selection fell just behind at 8.280 versus 8.290 kB/s. The extra
-polls also cost time when RX is sparse.
+The [divTIESUS measurement](divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12)
+covers 8192 B each way in 128 B calls at 3.5 MHz and 115200 baud. All four
+pairs gained 16.30% throughput per direction. The fast version costs 94 B
+more code, uses the same failure latch and needs at most six bytes of
+internal stack, excluding the caller's return address and interrupts.
 
-**Use the 63 B routine by default.** In the [physical divTIESUS comparison](divmmc-ab.md#shared-selection-on-divtiesus-2026-12-12)
-both routines took 48 frames for 8192 B per direction and verified every byte.
-[Compare both on your ESP](divmmc-ab.md#comparing-the-duplex-routines)
-before spending the extra 49 B.
+Choose the compact loop when code space is tight. Sparse RX can make the
+extra polls expensive. For one-way traffic use the corresponding block
+routine. A protocol that alternates requests and replies may have little
+overlap. [Compare the loops](divmmc-ab.md#single-launch-diagnostic) with
+your UART and check application throughput separately.
 
 ## Next compatible adapter
 

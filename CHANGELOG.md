@@ -9,6 +9,18 @@ from its first release.
 
 ### Added
 
+- [Fast divMMC duplex loop](examples/divmmc_duplex_shared.inc) for sustained
+  simultaneous RX and TX. On a [physical divTIESUS](docs/divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12)
+  it increased throughput from 8.301 to 9.654 kB/s per direction (+16.30%)
+  at 3.5 MHz and 115200 baud. It uses 157 B of code and no extra state.
+  The compact 63 B loop remains available with the same calling convention.
+- [Single-launch diagnostic](docs/divmmc-ab.md#single-launch-diagnostic)
+  with four matched pairs, pressure checks, RX and TX timing and a preflight
+  on the exact snapshot. The PC archives the exchange for offline replay
+  and produces HTML, JSON and CSV reports. Git ignores the documented local
+  capture folders to keep traffic and network details private. The shorter
+  [A/B probe](docs/divmmc-ab.md#comparing-the-duplex-routines) also accepts
+  `prepare --shared` to compare both loops on one connection.
 - Documented the Classic divTIESUS status-polling comparison, the decision to
   discard the candidate, and the limits of the BridgeZX return-transfer evidence.
   [Hardware result](docs/divmmc-ab.md#status-polling-comparison-2026-12-03)
@@ -57,14 +69,6 @@ from its first release.
   applications whose only single-byte transmitter is `uart_try_write`. With
   `next_try_write.inc` it takes 183 B instead of 241 B; `next_core.inc` is
   unchanged. [Integration](docs/integration.md#simultaneous-next-rx-and-tx)
-- [Optional divMMC duplex example](examples/divmmc_duplex_shared.inc) sharing
-  one data-register selection for simultaneous RX and TX. At 3.5 MHz and
-  115200 baud the model measured 382 T per synchronised pair against 420 T.
-  The [divTIESUS probe](docs/divmmc-ab.md#comparing-the-duplex-routines)
-  accepts `prepare --shared` to compare both routines on one connection.
-  [On hardware](docs/divmmc-ab.md#shared-selection-on-divtiesus-2026-12-12)
-  both took 48 frames for 8192 B per direction with no errors. The standard
-  routine remains the default and saves 49 B.
 - [Next IM2 game example](examples/next_im2_rx.inc) for re-arming after
   batch reads, with tests for residual input, backpressure and RX faults.
 

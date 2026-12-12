@@ -6,7 +6,7 @@ Shared Z80 assembly ESP Wi-Fi UART drivers and `z88dk` C bindings for ZX Spectru
 
 | Backend | Hardware & baud | Minimal core | Compatible full | State RAM | Hardware verification |
 |---|---|---:|---:|---:|---|
-| **divMMC / ZX-Uno** | `#FC3B`/`#FD3B` (divTIESUS, ZX-Uno), fixed `115200` | `77 B` | `156 B` | `1 B` | Physical Spectrum (`3.5 MHz`): interleaved `8192 B` duplex in `48` vs `95` frames (`0` errors) |
+| **divMMC / ZX-Uno** | `#FC3B`/`#FD3B` (divTIESUS, ZX-Uno), fixed `115200` | `77 B` | `156 B` | `1 B` | Physical divTIESUS at 3.5 MHz · [sustained duplex](docs/divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12) `9.654 kB/s` per direction (`+16.30%`) |
 | **ZX Spectrum Next** | Internal UART `#133B`–`#163B`, `115200`–`2000000` | `209 B` | `354 B` | `2 B` | Physical Next (`core 3.02.04`, `2 Mbaud`): `44/44` battery, `5 min` duplex, `80.0 KiB/s` ring, `zxnDMA` RX, `47.06 KiB/s` IM2 |
 | **AY-3-8912** | Bit-banged port A, fixed `9600` (`48K`/`128K`) | `332 B` | `435 B` | `3 B` | Bit/frame-exact emulation (`48K`, `128K`, ±2.5% drift); hardware probe pending |
 
@@ -22,7 +22,7 @@ Shared Z80 assembly ESP Wi-Fi UART drivers and `z88dk` C bindings for ZX Spectru
 | **Next bulk transfers (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_vars.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + `next_read_block_now.inc` + RX by `next_dma_block.inc`, or by `ring256_init.inc` + `ring256_free.inc` + `ring256_used.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `ring256_vars.inc` | `+265 B` (DMA) or `+292 B` + `3 B` + `256 B` ring | Use CPU TX. Drain the DMA tail with `uart_read_block_now` or consume ring batches with `uart_ring_read`. |
 | **Next asynchronous RX via IM2 (`core >= 3.02.00`)** | `next_core.inc` + `next_vars.inc` + `next_read_block_now.inc` + `ring256_init.inc` + `ring256_free.inc` + `ring256_used.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` + `next_im2_rx.inc` | `+294 B` + `3 B` + `256 B` ring | The ISR owns RX. Read batches with `uart_ring_read` and [re-arm under DI](examples/next_im2_rx.inc). |
 | **Next or Classic polling** | `GAME_RING_DRAIN` + `GAME_TRY_WRITE` + `game_frame_loop.inc` | `+29 B` | For paced messages only. At 2 Mbaud, service RX between frames or negotiate RTS/CTS. See the [polling example](examples/game_frame_loop.inc). |
-| **Classic tight RAM or interleaved duplex** | `divmmc_fast_open.inc` + app fail handler (`examples/classic_uart.inc`), add `divmmc_try_write_fast.inc` for duplex | `88 B` + `1 B` (`+25 B` duplex) | [Standard](examples/divmmc_duplex.inc) (`63 B`). [Shared selection for sustained duplex](examples/divmmc_duplex_shared.inc) (`112 B`). |
+| **Classic tight RAM or interleaved duplex** | `divmmc_fast_open.inc` + app fail handler (`examples/classic_uart.inc`), add `divmmc_try_write_fast.inc` for duplex | `88 B` + `1 B` (`+25 B` duplex) | [Standard](examples/divmmc_duplex.inc) (`63 B`). [Fast sustained duplex](examples/divmmc_duplex_shared.inc) (`157 B`). |
 | **AY keeping tone/noise music settings** | `ay_init_keep_mixer.inc` before `ay_core.inc` | `+43 B` | Preserves PSG mixer register bits outside port A |
 
 ---
@@ -239,7 +239,7 @@ python -m unittest discover tests
 ```
 
 Hardware verification reports and probes:
-- [divMMC hardware A/B comparison](docs/divmmc-ab.md) (`48` vs `95` frames at `3.5 MHz`). [Status polling, 3 December](docs/divmmc-ab.md#status-polling-comparison-2026-12-03) (`48`/`48`). [Standard vs shared selection, 12 December](docs/divmmc-ab.md#shared-selection-on-divtiesus-2026-12-12) (`48`/`48`).
+- [divMMC hardware A/B comparison](docs/divmmc-ab.md) (`48` vs `95` frames at `3.5 MHz`). [Status polling, 3 December](docs/divmmc-ab.md#status-polling-comparison-2026-12-03) (`48`/`48`). [Compact and fast loops](docs/divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12) (`8.301` → `9.654 kB/s` per direction).
 - [Next telemetry probe](docs/next-probe.md) and [one-launch Next battery](docs/next-batch.md) (`44/44` cases + `5 min` duplex soak at `115200` and `2 Mbaud`).
 - [CHANGELOG.md](CHANGELOG.md) for revision-by-revision measurements, including Phase 2/3 Next `3.02.04` runs (`80.0 KiB/s` `ring256`, `zxnDMA` RX, Early-RETI IM2 `3/3`).
 

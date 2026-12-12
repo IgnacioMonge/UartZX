@@ -1,0 +1,442 @@
+{
+  "source": "hardware",
+  "device": "Classic divTIESUS",
+  "snapshot": "DUX1212.SNA",
+  "date": "2026-12-12",
+  "base_revision": "69241d00e0bb25e841f9f011667a0986269816f2",
+  "image_sha256": "fe78ecb336432098a2e9ac0ba01ad20f22d7e4fabc88e5c9c551ac1068d23497",
+  "original_report_sha256": "6353c5753fec09cd9a74945b0fbe30b555d260305ed68d05a69c612ff5a56186",
+  "capture_index_sha256": "a650dec99ad750d4d0e7501b43704a014aa6791ef84ba2572fd235b68680911f",
+  "operator_display": "PASS - ACK 0B C7 00 OP 09",
+  "pc_valid": true,
+  "clean_eof": true,
+  "cpu_hz_nominal": 3500000,
+  "baud_requested": 115200,
+  "esp": [
+    "AT version:1.7.4.0(Jul  8 2020 15:53:04)",
+    "SDK version:3.0.5-dev(52383f9)",
+    "compile time:Aug 28 2020 14:37:33",
+    "+UART_CUR:115273,8,1,0,2"
+  ],
+  "clock": {
+    "valid": true,
+    "frames_valid": true,
+    "cpu_hz": 3500000,
+    "period_t": 70900.9375,
+    "start_residual": 1416,
+    "u_period": 15.0,
+    "u_residual": 77,
+    "deviations": [
+      27,
+      1,
+      21,
+      25,
+      27,
+      1,
+      21,
+      25
+    ],
+    "calibration": [
+      [
+        32367,
+        1416,
+        1067,
+        717,
+        368,
+        28
+      ],
+      [
+        32367,
+        1416,
+        1067,
+        717,
+        368,
+        28
+      ]
+    ]
+  },
+  "host_duration_s": 26.906331,
+  "timed_duration_s": 10.882071071428571,
+  "payload_per_direction": 81920,
+  "windows": [
+    {
+      "id": 0,
+      "variant": "RX",
+      "rx": 8192,
+      "tx": 0,
+      "frames": 41,
+      "residual": 1271,
+      "time_t": 2914188.4375,
+      "error_t": 819.0,
+      "speed_kB_s": 9.223837296897518,
+      "overlap": 0,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 1,
+      "variant": "A",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 404,
+      "time_t": 3453845.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.301472706505358,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 2,
+      "variant": "B",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 1060,
+      "time_t": 3421045.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.381064850067743,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 3,
+      "variant": "B",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 1060,
+      "time_t": 3421045.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.381064850067743,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 4,
+      "variant": "A",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 404,
+      "time_t": 3453845.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.301472706505358,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 5,
+      "variant": "B",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 1060,
+      "time_t": 3421045.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.381064850067743,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 6,
+      "variant": "A",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 404,
+      "time_t": 3453845.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.301472706505358,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 7,
+      "variant": "A",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 404,
+      "time_t": 3453845.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.301472706505358,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 8,
+      "variant": "B",
+      "rx": 8192,
+      "tx": 8192,
+      "frames": 48,
+      "residual": 1060,
+      "time_t": 3421045.0,
+      "error_t": 924.0,
+      "speed_kB_s": 8.381064850067743,
+      "overlap": 8192,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 9,
+      "variant": "A",
+      "rx": 4096,
+      "tx": 4096,
+      "frames": 34,
+      "residual": 850,
+      "time_t": 2438931.875,
+      "error_t": 714.0,
+      "speed_kB_s": 5.877982959241122,
+      "overlap": 2420,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 10,
+      "variant": "B",
+      "rx": 4096,
+      "tx": 4096,
+      "frames": 34,
+      "residual": 1367,
+      "time_t": 2413081.875,
+      "error_t": 714.0,
+      "speed_kB_s": 5.940950511677106,
+      "overlap": 2420,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 18,
+      "valid": true
+    },
+    {
+      "id": 11,
+      "variant": "TX",
+      "rx": 0,
+      "tx": 8192,
+      "frames": 39,
+      "residual": 289,
+      "time_t": 2821486.5625,
+      "error_t": 789.0,
+      "speed_kB_s": 9.526892793769951,
+      "overlap": 0,
+      "retries": 0,
+      "partial_reads": 0,
+      "stack": 20,
+      "valid": true
+    }
+  ],
+  "pressure": [
+    {
+      "id": 9,
+      "calls": 32,
+      "rx_during_calls": 2420,
+      "pending_before_drain": 1676
+    },
+    {
+      "id": 10,
+      "calls": 32,
+      "rx_during_calls": 2420,
+      "pending_before_drain": 1676
+    }
+  ],
+  "zero_capacity_calls": 8,
+  "service_samples": {
+    "rx": {
+      "total": 511,
+      "used": 508,
+      "irq": 3,
+      "censored": 0,
+      "exclude_baseline": 63,
+      "fixed_service_t": [
+        308,
+        312
+      ]
+    },
+    "tx": {
+      "total": 512,
+      "used": 508,
+      "irq": 4,
+      "censored": 0,
+      "exclude_baseline": 63,
+      "fixed_service_t": [
+        308,
+        312
+      ]
+    }
+  },
+  "pairs": [
+    {
+      "ids": [
+        1,
+        2
+      ],
+      "order": "AB",
+      "gain_lower_kB_s": 0.07510761849522396,
+      "gain_kB_s": 0.07959214356238498,
+      "gain_upper_kB_s": 0.08407670313732218,
+      "time_saved_s": 0.009371428571428586,
+      "throughput_gain_percent": 0.958771369566902
+    },
+    {
+      "ids": [
+        3,
+        4
+      ],
+      "order": "BA",
+      "gain_lower_kB_s": 0.07510761849522396,
+      "gain_kB_s": 0.07959214356238498,
+      "gain_upper_kB_s": 0.08407670313732218,
+      "time_saved_s": 0.009371428571428586,
+      "throughput_gain_percent": 0.958771369566902
+    },
+    {
+      "ids": [
+        5,
+        6
+      ],
+      "order": "BA",
+      "gain_lower_kB_s": 0.07510761849522396,
+      "gain_kB_s": 0.07959214356238498,
+      "gain_upper_kB_s": 0.08407670313732218,
+      "time_saved_s": 0.009371428571428586,
+      "throughput_gain_percent": 0.958771369566902
+    },
+    {
+      "ids": [
+        7,
+        8
+      ],
+      "order": "AB",
+      "gain_lower_kB_s": 0.07510761849522396,
+      "gain_kB_s": 0.07959214356238498,
+      "gain_upper_kB_s": 0.08407670313732218,
+      "time_saved_s": 0.009371428571428586,
+      "throughput_gain_percent": 0.958771369566902
+    }
+  ],
+  "recommendation": "A",
+  "threshold_kB_s": 1,
+  "exploratory_replay": {
+    "frame_t": 70901,
+    "initial_state": "RX ready, TX idle",
+    "representative_ids": [
+      1,
+      2,
+      9,
+      10
+    ],
+    "first_tx_t": 363,
+    "second_status_t": 669,
+    "delay_to_second_status_t": 306,
+    "fixed_rx_tx_delays_tested_t": [
+      308,
+      309,
+      310,
+      311,
+      312
+    ],
+    "clean_windows_fit": 25,
+    "clean_and_pressure_fit_rx_tx_t": [
+      [
+        308,
+        308
+      ],
+      [
+        308,
+        309
+      ],
+      [
+        309,
+        308
+      ],
+      [
+        309,
+        309
+      ],
+      [
+        310,
+        308
+      ],
+      [
+        310,
+        309
+      ],
+      [
+        311,
+        308
+      ],
+      [
+        311,
+        309
+      ],
+      [
+        312,
+        308
+      ],
+      [
+        312,
+        309
+      ]
+    ],
+    "error_t_by_rx_tx_delay": {
+      "304-304": [
+        335.0,
+        -279201.0,
+        -36519.875,
+        -121841.875
+      ],
+      "308-304": [
+        335.0,
+        -279201.0,
+        238.125,
+        -85173.875
+      ],
+      "304-308": [
+        335.0,
+        333.0,
+        -36519.875,
+        -36307.875
+      ],
+      "308-308": [
+        335.0,
+        333.0,
+        238.125,
+        368.125
+      ],
+      "312-312": [
+        335.0,
+        333.0,
+        1432.125,
+        440.125
+      ]
+    },
+    "unique_cause_established": false
+  }
+}
