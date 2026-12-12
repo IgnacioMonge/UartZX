@@ -239,7 +239,7 @@ python -m unittest discover tests
 ```
 
 Hardware verification reports and probes:
-- [divMMC hardware A/B comparison](docs/divmmc-ab.md) (`48` vs `95` frames at `3.5 MHz`).
+- [divMMC hardware A/B comparison](docs/divmmc-ab.md) (`48` vs `95` frames at `3.5 MHz`). [Status polling, 3 December](docs/divmmc-ab.md#status-polling-comparison-2026-12-03) (`48`/`48`).
 - [Next telemetry probe](docs/next-probe.md) and [one-launch Next battery](docs/next-batch.md) (`44/44` cases + `5 min` duplex soak at `115200` and `2 Mbaud`).
 - [CHANGELOG.md](CHANGELOG.md) for revision-by-revision measurements, including Phase 2/3 Next `3.02.04` runs (`80.0 KiB/s` `ring256`, `zxnDMA` RX, Early-RETI IM2 `3/3`).
 

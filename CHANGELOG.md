@@ -9,6 +9,9 @@ from its first release.
 
 ### Added
 
+- Documented the Classic divTIESUS status-polling comparison, the decision to
+  discard the candidate, and the limits of the BridgeZX return-transfer evidence.
+  [Hardware result](docs/divmmc-ab.md#status-polling-comparison-2026-12-03)
 - `z88dk` libraries that link only what a program calls. Each backend is a
   list of modules, one per driver leaf and one per C function
   (`bindings/z88dk/uartzx_next.lst`, `uartzx_divmmc.lst`, `uartzx_ay.lst`,

@@ -1,4 +1,10 @@
-# One-launch divTIESUS duplex comparison
+# divTIESUS hardware comparisons
+
+The December 1 snapshot compares separate and interleaved I/O. The
+[December 3 runs](#status-polling-comparison-2026-12-03) compare two ways
+of polling status. Neither run tested `divmmc_duplex_shared.inc`.
+
+## One-launch divTIESUS duplex comparison
 
 Open the prepared `UARTAB.SNA` once in the esxDOS NMI browser on a Classic
 Spectrum running at 3.5 MHz. Its ESP must already be on the PC's Wi-Fi network
@@ -41,6 +47,34 @@ comes from allowing the sender to collect incoming bytes during transmission.
 Snapshot SHA-256: `5ea95c0d026df6abac7831c342914df33f2550ee49708c593a3ad3bdfc019d01`.
 The [PC collector report](results/divmmc-ab-2026-12-01.json) records the frame
 counts and byte checks for this run.
+
+## Status polling comparison, 2026-12-03
+
+The Classic divTIESUS ran separate RX, TX and duplex comparisons in RAM at
+115200 baud. Each direction used an A–B–B–A sequence and 8192 bytes per active
+direction in each pass. A used the existing routines. B kept the UART status
+register selected while waiting and reused status samples where possible.
+All 12 RAM passes verified the expected bytes.
+
+| Workload | Frames in A–B–B–A order | A (kB/s) | B (kB/s) | Gain (kB/s) |
+|---|---|---:|---:|---:|
+| RX | 43, 43, 43, 43 | 9.526 | 9.526 | 0 |
+| TX | 49, 48, 48, 49 | 8.359 | 8.533 | 0.174 |
+| Duplex, per direction | 48, 48, 48, 48 | 8.533 | 8.533 | 0 |
+
+Rates use nominal 50 Hz timing. The TX difference was one frame in each
+pair, below the 1–2 kB/s target. The campaign closed without adopting B.
+The result applies to this candidate and hardware configuration.
+
+The first launch confirmed the 262144-byte BridgeZX write to SD in 37.797 s.
+It ended with 13 of 14 passes verified. The display made the direction change
+ambiguous, and the PC received no file from the SD. A second launch exceeded
+the agreed limit of one physical session. It repeated just the two storage
+passes with clearer status messages. The write took 35.688 s. The video
+showed the sender finish its SD read and CRC pass, display `CONECTANDO`, and
+fail before sending the file. The failing setup step and SD-to-PC throughput
+remain unknown. The repeat narrowed the BridgeZX failure and left the UART
+decision unchanged.
 
 ## Preparing the PC
 

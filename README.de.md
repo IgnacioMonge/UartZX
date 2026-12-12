@@ -239,7 +239,7 @@ python -m unittest discover tests
 ```
 
 Hardware-Berichte und Messsonden:
-- [divMMC Hardware-A/B-Vergleich](docs/divmmc-ab.md) (`48` vs. `95` Frames bei `3,5 MHz`).
+- [divMMC Hardware-A/B-Vergleich](docs/divmmc-ab.md) (`48` vs. `95` Frames bei `3,5 MHz`). [Statusabfrage am 3. Dezember](docs/divmmc-ab.md#status-polling-comparison-2026-12-03) (`48`/`48`).
 - [Next-Telemetrie-Sonde](docs/next-probe.md) und [One-Launch Next-Suite](docs/next-batch.md) (`44/44` Fälle + `5 min` Duplex-Dauertest bei `115200` und `2 Mbaud`).
 - [CHANGELOG.md](CHANGELOG.md) für Messwerte je Revision, inkl. Phase 2/3 am realen Next `3.02.04` (`80,0 KiB/s` `ring256`, `zxnDMA`-RX, Early-RETI IM2 `3/3`).
 
