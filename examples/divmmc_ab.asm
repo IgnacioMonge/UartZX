@@ -118,8 +118,14 @@ leg:
     ld (phase), a
     cp 'A'
     ld hl, stage_a
+    IFDEF AB_SHARED
+    ld ix, divmmc_duplex_send
+    ENDIF
     jr z, leg_stage
     ld hl, stage_b
+    IFDEF AB_SHARED
+    ld ix, shared.divmmc_duplex_send
+    ENDIF
 leg_stage:
     call stage
     ld a, (phase)
@@ -140,6 +146,10 @@ aligned:
     ld a, 64
 chunk:
     push af
+    IFDEF AB_SHARED
+    ld bc, 0x8080               ; same 128 TX bytes and 128 RX slots in both legs
+    call send_chunk
+    ELSE
     ld b, 128
     ld c, 0                     ; A: send everything before reading anything
     ld a, (phase)
@@ -148,6 +158,7 @@ chunk:
     ld c, 128                   ; B: offer RX room before each TX attempt
 send_chunk:
     call divmmc_duplex_send
+    ENDIF
     jr c, chunk_failed
     pop af
     dec a
@@ -439,14 +450,31 @@ decimal_div:
     include "../src/send.inc"
     include "../src/divmmc_vars.inc"
     include "divmmc_duplex.inc"
+    IFDEF AB_SHARED
+    MODULE shared
+    include "divmmc_duplex_shared.inc"
+    ENDMODULE
+send_chunk:
+    jp (ix)                     ; identical dispatch cost, selected before timing
+    ENDIF
 
 title: db "UART DIVTIESUS 3.5 MHz",0
+    IFDEF AB_SHARED
+label_a: db "A ESTANDAR:        FRAMES",0
+label_b: db "B COMPART.:        FRAMES",0
+    ELSE
 label_a: db "A SEPARADO:        FRAMES",0
 label_b: db "B INTERCAL.:       FRAMES",0
+    ENDIF
 stage_wifi: db "ESP / CTS           ",0
 stage_pc: db "CONEXION PC         ",0
+    IFDEF AB_SHARED
+stage_a: db "A: ESTANDAR         ",0
+stage_b: db "B: COMPARTIDO       ",0
+    ELSE
 stage_a: db "A: SEPARADO         ",0
 stage_b: db "B: INTERCALADO      ",0
+    ENDIF
 stage_cleanup: db "CIERRE ESP          ",0
 passed: db "PASS - RESULTADO EN EL PC",0
 failed: db "FALLO - RESULTADO NO VALIDO",0

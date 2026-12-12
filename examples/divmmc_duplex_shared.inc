@@ -20,7 +20,7 @@ divmmc_duplex_send:
 divmmc_duplex_next:
     push hl
     ld l, (hl)
-    ld h, 16                    ; attempts left for this byte
+    ld h, 16                    ; status samples left for this TX byte
 divmmc_duplex_attempt:
     ld a, c
     or a
@@ -34,46 +34,62 @@ divmmc_duplex_attempt:
     rlca
     rlca                        ; S from IN = RX pending, CF = TX busy
     jp p, divmmc_duplex_no_rx
+
+divmmc_duplex_pair:
     dec b
     ld a, UART_DATA_REG
     out (c), a
     inc b
     in a, (c)                   ; CF still says whether this same port may take TX
-    jr c, divmmc_duplex_store
+    jr c, divmmc_duplex_rxonly
     out (c), l
-divmmc_duplex_store:
     pop bc
     ld (de), a
     inc de
     dec c
-    jr c, divmmc_duplex_retry   ; POP, INC DE and DEC C preserve the busy bit
+
 divmmc_duplex_accepted:
     pop hl
     inc hl
     djnz divmmc_duplex_next
     ret
 
+divmmc_duplex_rxonly:
+    pop bc
+    ld (de), a
+    inc de
+    dec c
+    dec h
+    jr z, divmmc_duplex_unsent
+    ; RX just released CTS. Give TX one try before looking for another byte.
 divmmc_duplex_tx_only:
     push bc
     call uart_try_write_fast
     pop bc
-    jr nc, divmmc_duplex_accepted
+    jp nc, divmmc_duplex_accepted
     dec h
-    jr nz, divmmc_duplex_tx_only
+    jr nz, divmmc_duplex_attempt
     jr divmmc_duplex_unsent
 
 divmmc_duplex_no_rx:
     jr c, divmmc_duplex_busy
-    dec b
-    ld a, UART_DATA_REG
-    out (c), a
-    inc b
-    out (c), l
+    ; Only our OUT can start TX. Spend up to two remaining samples on late RX.
+    ; DEC H and IN preserve the clear carry from the TX-ready sample.
+    dec h
+    jr z, divmmc_duplex_commit
+    in a, (c)
+    jp m, divmmc_duplex_pair
+    dec h
+    jr z, divmmc_duplex_commit
+    in a, (c)
+    jp m, divmmc_duplex_pair
+divmmc_duplex_commit:
+    call uart_write_send
     pop bc
     jr divmmc_duplex_accepted
+
 divmmc_duplex_busy:
     pop bc
-divmmc_duplex_retry:
     dec h
     jp z, divmmc_duplex_unsent  ; keep the last busy sample beyond 1 byte at 28 MHz
     ld a, (uart_tx_failed)

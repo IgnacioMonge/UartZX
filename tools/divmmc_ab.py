@@ -28,7 +28,7 @@ def hello(token):
     return f"UARTAB/1 {token}\n".encode("ascii")
 
 
-def prepare(folder, peer, bind, port):
+def prepare(folder, peer, bind, port, *, shared=False):
     peer = str(ipaddress.IPv4Address(peer))
     if not 1 <= port <= 65535:
         raise ValueError("invalid TCP port")
@@ -54,6 +54,7 @@ def prepare(folder, peer, bind, port):
                 "sjasmplus",
                 "--nologo",
                 "--msg=war",
+                *(["-DAB_SHARED=1"] if shared else []),
                 f"-I{build.as_posix()}",
                 (ROOT / "examples/divmmc_ab.asm").as_posix(),
             ],
@@ -66,6 +67,7 @@ def prepare(folder, peer, bind, port):
     folder.mkdir(parents=True, exist_ok=False)
     (folder / "UARTAB.SNA").write_bytes(image)
     manifest = dict(
+        comparison="standard-vs-shared" if shared else "separate-vs-interleaved",
         peer=peer,
         bind=bind,
         port=port,
@@ -108,10 +110,9 @@ def exchange(conn, token, result):
             raise ValueError(f"{phase!r}: damaged TX boundary or report")
         if first_tx is not None or first_rx != 0xFFFF:
             raise ValueError(f"{phase!r}: data or RX boundary mismatch: {row}")
-        if not (
-            0 < frames < 1500
-            and (overlap == 0 if phase == b"A" else 0 < overlap <= SIZE)
-        ):
+        duplex = phase == b"B" or result.get("comparison") == "standard-vs-shared"
+        valid_overlap = 0 < overlap <= SIZE if duplex else overlap == 0
+        if not (0 < frames < 1500 and valid_overlap):
             raise ValueError(f"{phase!r}: invalid timing or RX/TX overlap: {row}")
         print(
             f"{phase.decode()}: {frames} frames, RX durante TX {overlap}, "
@@ -137,6 +138,7 @@ def serve(folder):
     if output.exists():
         raise FileExistsError(f"this run already has a result: {output}")
     result = dict(
+        comparison=manifest.get("comparison", "separate-vs-interleaved"),
         valid=False,
         phases=[],
         bytes_per_direction_per_phase=SIZE,
@@ -189,6 +191,9 @@ if __name__ == "__main__":
         "--bind", help="PC LAN IPv4, normally selected from the route to the Spectrum"
     )
     build.add_argument("--port", type=int, default=PORT)
+    build.add_argument(
+        "--shared", action="store_true", help="compare standard and shared duplex"
+    )
     commands.add_parser("serve").add_argument("folder", type=Path)
     args = parser.parse_args()
     if args.action == "prepare":
@@ -199,6 +204,7 @@ if __name__ == "__main__":
             args.peer or device_ip(args.client_root, args.device),
             args.bind,
             args.port,
+            shared=args.shared,
         )
     else:
         serve(args.folder.resolve())

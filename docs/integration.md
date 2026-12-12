@@ -288,21 +288,32 @@ set and the latch is zero, HL still points to the byte to retry within the
 application's deadline. A nonzero latch requires application recovery.
 Continue servicing RX after TX finishes if the protocol expects more data.
 
-For synchronised transfers, [the shared-selection version](../examples/divmmc_duplex_shared.inc)
-is a drop-in alternative with the same entry point. Include only one version,
-after `divmmc_try_write_fast.inc`. The usual example costs 63 B. The alternative
-costs 95 B, needs no extra state and uses at most six bytes of internal stack.
-It samples status once and can read and write through one data selection.
-Keep exclusive access to the UART. An interrupt handler using another indexed
-register must restore the selection.
+For sustained duplex, [the shared-selection version](../examples/divmmc_duplex_shared.inc)
+uses the same entry point. Include only one version after `divmmc_try_write_fast.inc`.
+It can read and write with a single DATA selection. With TX ready, RX room
+and no input yet, it checks STATUS up to twice more within the 16-sample
+budget. After reading while TX is busy, it tries TX once before checking RX
+again. This assumes exclusive UART access. In the [divTIESUS CPLD](https://github.com/anarsoul/divtiesus_maple/blob/77932b8/cpld/zxunouart.v#L66-L86)
+only a write starts TX. Any interrupt handler using another indexed register
+must restore the selection.
 
-At 3.5 MHz and 115200 baud with the first RX byte ready, the model took
-389 T per pair in steady state (420 T with the usual example). For 8192 B
-per direction in 128-byte chunks, including the end of transmission, this
-gave 8.989 versus 8.326 kB/s per direction. The alternative won only 135 of
-304 initial offsets in a 128-byte test and lost up to 2.71% at other offsets.
-Keep the usual example for general use. Measure both with the actual ESP,
-CTS timing and application load before choosing the alternative.
+The 3.5 MHz model uses 115200 baud and honours CTS. With the first RX byte
+ready, the following rates cover 8192 B per direction in 128-byte chunks,
+including the final TX byte on the wire and any RX tail.
+
+| Duplex routine | Code | Steady T per RX/TX pair | kB/s per direction |
+|---|---:|---:|---:|
+| Standard | 63 B | 420 | 8.326 |
+| Shared selection | 112 B | 382 | 9.154 |
+
+Shared selection needs no extra state and uses at most six bytes of internal
+stack. In a separate 128-byte test it finished ahead of the standard routine
+at all 304 initial RX offsets (0–303 T), with 304 T between a read and the
+next arrival. The margin depends on CTS timing. With a fixed 350 T gap,
+shared selection fell just behind at 8.280 versus 8.290 kB/s. The extra
+polls also cost time when RX is sparse. Keep the smaller routine for general use and
+[compare both on your ESP](divmmc-ab.md#comparing-the-duplex-routines)
+before switching.
 
 ## Next compatible adapter
 

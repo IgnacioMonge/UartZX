@@ -94,11 +94,12 @@ def classic_link(tmp, compatible):
 
 
 class ClassicUart(ZxUnoUart):
-    def __init__(self, busy=0, absent=False, block_at=None):
+    def __init__(self, busy=0, absent=False, block_at=None, rx_delays=()):
         super().__init__()
         self.busy_samples, self.absent, self.block_at = busy, absent, block_at
         self.status_reads = self.data_reads = 0
         self.stacks = []
+        self.rx_delays = iter(rx_delays)
 
     def inp(self, port):
         assert port == 0xFD3B
@@ -114,6 +115,7 @@ class ClassicUart(ZxUnoUart):
             assert self.reg == 0xC6
             self.data_reads += 1
             value = 0xFF if self.absent else super().inp(port)
+            self.next_at += next(self.rx_delays, 0)
         return 0xFF if self.absent else value
 
     def out(self, port, value):
@@ -149,7 +151,7 @@ class Classic(unittest.TestCase):
 
             # Exercise the optional entry and example with Classic's external failure handler.
             cls.duplex_images = {}
-            for name, size in (("divmmc_duplex", 63), ("divmmc_duplex_shared", 95)):
+            for name, size in (("divmmc_duplex", 63), ("divmmc_duplex_shared", 112)):
                 parts = [EXAMPLE, "divmmc_try_write_fast.inc", ROOT / "examples" / (name + ".inc")]
                 lines = [f'    include "{source(part)}"' for part in parts]
                 path = tmp / "duplex.inc"
@@ -312,7 +314,7 @@ class Classic(unittest.TestCase):
         # 115200 baud at 3.5 MHz, first input ready. The shared path
         # saves a data selection per pair. Round over the whole transfer
         # to absorb entry/exit and the frame interrupt.
-        cycles, accesses = (389, 1783) if example == "divmmc_duplex_shared" else (420, 2040)
+        cycles, accesses = (382, 1783) if example == "divmmc_duplex_shared" else (420, 2040)
         self.assertEqual((round(took / 255), d.io), (cycles, accesses))
         self.assertGreaterEqual(min(uart.stacks), STACK - 6)
         self.assertEqual((d.carry, d.m.hl, d.m.b, uart.sent), (False, tx + 255, 0, outgoing))
@@ -364,6 +366,45 @@ class Classic(unittest.TestCase):
         self.assertEqual((d.carry, d.m.hl, d.m.b, d.m.de, d.m.c), (True, tx, 1, rx, 0))
         self.assertEqual((uart.status_reads, uart.data_reads, uart.sent), (16, 0, b""))
         self.assertEqual((d.byte("_uart_tx_failed"), d.failures, uart.errors), (0, 0, []))
+
+    def test_shared_duplex_late_rx_and_poll_budget(self):
+        for busy, arrival, samples, received in (
+            (0, 0, 1, 1), (0, 150, 2, 1), (0, 200, 3, 1), (0, 230, 3, 0),
+            (14, 3000, 16, 0), (15, 3000, 16, 0), (16, 3000, 16, 0),
+            (14, 2320, 16, 1), (15, 2440, 16, 1), (16, 2440, 16, 1),
+        ):
+            with self.subTest(busy=busy, arrival=arrival):
+                d, uart = self.driver(duplex="divmmc_duplex_shared", busy=busy)
+                uart.next_at = arrival
+                uart.feed(b"\xFF")
+                d.m.memory[0xC100] = ord("Z")
+                d.call("divmmc_duplex_send", hl=0xC100, b=1, de=0xC200, c=1)
+                self.assertEqual((uart.status_reads, uart.data_reads), (samples, received))
+                self.assertEqual((d.m.de, d.m.c), (0xC200 + received, 1 - received))
+                self.assertEqual(d.m.memory[0xC200], 0xFF if received else 0)
+                self.assertEqual((d.carry, uart.sent, uart.errors),
+                                 (busy == 16, b"" if busy == 16 else b"Z", []))
+
+    def test_shared_duplex_irregular_rx(self):
+        self.check_delayed_rx(180, (i * 17 % 65 for i in range(255)), tail=0)
+        self.check_delayed_rx(303, (), tail=1)  # first RX arrives after the first TX
+
+    def check_delayed_rx(self, arrival, delays, tail):
+        d, uart = self.driver(duplex="divmmc_duplex_shared", rx_delays=delays)
+        tx, rx = 0xC100, 0xC300
+        outgoing = bytes(range(255))
+        incoming = outgoing[::-1]
+        d.m.set_memory_block(tx, outgoing)
+        uart.next_at = arrival
+        uart.feed(incoming)
+        took = d.call("divmmc_duplex_send", hl=tx, b=255, de=rx, c=255)
+        self.assertEqual((d.carry, uart.sent, d.m.c, uart.errors), (False, outgoing, tail, []))
+        self.assertEqual(bytes(d.m.memory[rx:d.m.de]), incoming[:255 - tail])
+        self.assertLess(took, 420 * 255)
+        if tail:
+            d.elapsed = uart.busy_until
+            d.call("uart_read")
+            self.assertEqual((d.carry, d.m.a, uart.errors), (True, incoming[-1], []))
 
     def test_shared_duplex_waits_one_byte_at_28_mhz(self):
         d, uart = self.driver(duplex="divmmc_duplex_shared")

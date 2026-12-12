@@ -14,8 +14,8 @@ launch. The snapshot uses the Classic ports and leaves CPU speed alone.
 The two legs share one transparent TCP connection. Each transfers 8192 bytes
 in each direction, with the same two independent deterministic binary patterns
 in both legs. Both call `divmmc_duplex_send` for 64 chunks of 128 TX bytes.
-In A the caller gives it zero RX room and starts reading after TX goes idle.
-In B it offers room for 128 RX bytes per chunk and drains the tail after TX.
+In the default comparison, A has zero RX room and starts reading after TX
+goes idle. B offers 128 RX slots per chunk and drains the tail after TX.
 Both start on a frame interrupt with the first RX byte already held by CTS.
 The Spectrum stops its timer after the last TX byte leaves the UART and the
 complete RX buffer has been collected. Setup, verification and reporting are
@@ -75,6 +75,23 @@ showed the sender finish its SD read and CRC pass, display `CONECTANDO`, and
 fail before sending the file. The failing setup step and SD-to-PC throughput
 remain unknown. The repeat narrowed the BridgeZX failure and left the UART
 decision unchanged.
+
+## Comparing the duplex routines
+
+Use `--shared` on `prepare` for a direct comparison. Both legs now offer
+128 RX slots per 128 TX bytes. A uses [standard duplex](../examples/divmmc_duplex.inc)
+and B uses [shared selection](../examples/divmmc_duplex_shared.inc).
+The choice is made before timing. The collector requires RX during TX in
+both legs and records `standard-vs-shared` in `run.json` and `resultado.json`.
+The historical tests above used different comparisons.
+
+```powershell
+& 'C:/Program Files/Python311/python.exe' tools/divmmc_ab.py prepare work/divmmc-shared --shared --client-root C:/dev/BridgeZXadv
+& 'C:/Program Files/Python311/python.exe' tools/divmmc_ab.py serve work/divmmc-shared
+```
+
+The snapshot test on the UART model took 49 frames for A and 44 for B.
+Both received all 8192 bytes during TX. A physical measurement is pending.
 
 ## Preparing the PC
 

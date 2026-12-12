@@ -59,9 +59,10 @@ from its first release.
   unchanged. [Integration](docs/integration.md#simultaneous-next-rx-and-tx)
 - [Optional divMMC duplex example](examples/divmmc_duplex_shared.inc) sharing
   one data-register selection for simultaneous RX and TX. At 3.5 MHz and
-  115200 baud the model measured 389 T per synchronised pair against 420 T.
-  The original remains the default. It saves 32 B and handles some arrival
-  offsets faster. Hardware comparison of the new variant is pending.
+  115200 baud the model measured 382 T per synchronised pair against 420 T.
+  The original remains the default and saves 49 B. The [divTIESUS probe](docs/divmmc-ab.md#comparing-the-duplex-routines)
+  now accepts `prepare --shared` to compare both duplex routines on the
+  same connection. Physical results for shared selection are pending.
 - [Next IM2 game example](examples/next_im2_rx.inc) for re-arming after
   batch reads, with tests for residual input, backpressure and RX faults.
 

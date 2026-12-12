@@ -66,19 +66,27 @@ class TransparentEsp(ZxUnoUart):
 
 class ClassicAB(unittest.TestCase):
     def test_one_snapshot_one_complete_exchange(self):
+        self.check_exchange(shared=False)
+
+    def test_standard_vs_shared_duplex(self):
+        self.check_exchange(shared=True)
+
+    def check_exchange(self, shared):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "run"
-            ab.prepare(folder, "127.0.0.1", "127.0.0.1", 6146)
+            ab.prepare(folder, "127.0.0.1", "127.0.0.1", 6146, shared=shared)
             image = (folder / "UARTAB.SNA").read_bytes()
-            token = json.loads((folder / "run.json").read_text())["token"]
+            manifest = json.loads((folder / "run.json").read_text())
+            mode = "standard-vs-shared" if shared else "separate-vs-interleaved"
+            self.assertEqual(manifest["comparison"], mode)
         ram = image[27:]
         sp = int.from_bytes(image[23:25], "little")
         pc = int.from_bytes(ram[sp - 0x4000 : sp - 0x4000 + 2], "little")
         self.assertEqual(pc, 0x8000)
         peer, esp = socket.socketpair()
         with peer, esp, ThreadPoolExecutor(max_workers=1) as pool:
-            result = {"phases": []}
-            host = pool.submit(ab.exchange, peer, token, result)
+            result = {"phases": [], "comparison": manifest["comparison"]}
+            host = pool.submit(ab.exchange, peer, manifest["token"], result)
             esp.settimeout(5.0)
             uart = TransparentEsp(esp)
             cpu = Driver((), uart, linked=({0x4000: ram}, {}))
@@ -94,7 +102,9 @@ class ClassicAB(unittest.TestCase):
             finally:
                 esp.close()
             self.assertEqual([r["phase"] for r in result["phases"]], ["A", "B"])
-            self.assertEqual(result["phases"][0]["rx_during_tx"], 0)
+            self.assertEqual(result["phases"][0]["rx_during_tx"] > 0, shared)
+            if shared:
+                self.assertGreater(result["time_reduction_percent"], 0)
             self.assertGreater(result["phases"][1]["rx_during_tx"], 0)
             self.assertEqual(uart.commands[-2:], [b"AT+CIPMODE=0", b"AT+CIPCLOSE"])
             self.assertEqual(uart.errors, [])
