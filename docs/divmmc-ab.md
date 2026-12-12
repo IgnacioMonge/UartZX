@@ -2,7 +2,8 @@
 
 The December 1 snapshot compares separate and interleaved I/O. The
 [December 3 runs](#status-polling-comparison-2026-12-03) compare two ways
-of polling status. Neither run tested `divmmc_duplex_shared.inc`.
+of polling status. The [December 12 run](#shared-selection-on-divtiesus-2026-12-12)
+compares the two interleaved duplex routines.
 
 ## One-launch divTIESUS duplex comparison
 
@@ -90,8 +91,22 @@ The historical tests above used different comparisons.
 & 'C:/Program Files/Python311/python.exe' tools/divmmc_ab.py serve work/divmmc-shared
 ```
 
-The snapshot test on the UART model took 49 frames for A and 44 for B.
-Both received all 8192 bytes during TX. A physical measurement is pending.
+## Shared selection on divTIESUS, 2026-12-12
+
+The physical Spectrum ran the `--shared` comparison from `194763a` at
+3.5 MHz and 115200 baud. In both phases, the Spectrum collected all 8192 RX
+bytes during TX. Both endpoints verified the exact payloads and boundaries.
+
+| Duplex routine | Code | Model frames | Hardware frames | Hardware kB/s per direction |
+|---|---:|---:|---:|---:|
+| A, standard | 63 B | 49 | 48 | 8.533 |
+| B, shared selection | 112 B | 44 | 48 | 8.533 |
+
+The [PC collector report](results/divmmc-ab-2026-12-12.json) records a 0%
+reduction in elapsed frames. Rates assume nominal 50 Hz timing. One run at
+one-frame resolution cannot resolve sub-frame differences or establish why
+the model predicted a gain. Use the standard routine on this setup. It saves
+49 bytes with the same measured throughput.
 
 ## Preparing the PC
 

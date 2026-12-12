@@ -311,9 +311,12 @@ stack. In a separate 128-byte test it finished ahead of the standard routine
 at all 304 initial RX offsets (0–303 T), with 304 T between a read and the
 next arrival. The margin depends on CTS timing. With a fixed 350 T gap,
 shared selection fell just behind at 8.280 versus 8.290 kB/s. The extra
-polls also cost time when RX is sparse. Keep the smaller routine for general use and
-[compare both on your ESP](divmmc-ab.md#comparing-the-duplex-routines)
-before switching.
+polls also cost time when RX is sparse.
+
+**Use the 63 B routine by default.** In the [physical divTIESUS comparison](divmmc-ab.md#shared-selection-on-divtiesus-2026-12-12)
+both routines took 48 frames for 8192 B per direction and verified every byte.
+[Compare both on your ESP](divmmc-ab.md#comparing-the-duplex-routines)
+before spending the extra 49 B.
 
 ## Next compatible adapter
 

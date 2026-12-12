@@ -239,7 +239,7 @@ python -m unittest discover tests
 ```
 
 Rapports et sondes sur matériel réel :
-- [Comparatif matériel divMMC](docs/divmmc-ab.md) (`48` vs `95` frames à `3,5 MHz`). [Scrutation du registre d’état le 3 décembre](docs/divmmc-ab.md#status-polling-comparison-2026-12-03) (`48`/`48`).
+- [Comparatif matériel divMMC](docs/divmmc-ab.md) (`48` vs `95` frames à `3,5 MHz`). [Scrutation du registre d’état le 3 décembre](docs/divmmc-ab.md#status-polling-comparison-2026-12-03) (`48`/`48`). [Standard et sélection partagée, 12 décembre](docs/divmmc-ab.md#shared-selection-on-divtiesus-2026-12-12) (`48`/`48`).
 - [Sonde de télémétrie Next](docs/next-probe.md) et [batterie en un lancement](docs/next-batch.md) (`44/44` cas + `5 min` duplex à `115200` et `2 Mbaud`).
 - [CHANGELOG.md](CHANGELOG.md) pour les mesures par révision, y compris Phases 2/3 sur Next `3.02.04` (`80,0 KiB/s` `ring256`, `zxnDMA` RX, IM2 Early-RETI `3/3`).
 

@@ -60,9 +60,11 @@ from its first release.
 - [Optional divMMC duplex example](examples/divmmc_duplex_shared.inc) sharing
   one data-register selection for simultaneous RX and TX. At 3.5 MHz and
   115200 baud the model measured 382 T per synchronised pair against 420 T.
-  The original remains the default and saves 49 B. The [divTIESUS probe](docs/divmmc-ab.md#comparing-the-duplex-routines)
-  now accepts `prepare --shared` to compare both duplex routines on the
-  same connection. Physical results for shared selection are pending.
+  The [divTIESUS probe](docs/divmmc-ab.md#comparing-the-duplex-routines)
+  accepts `prepare --shared` to compare both routines on one connection.
+  [On hardware](docs/divmmc-ab.md#shared-selection-on-divtiesus-2026-12-12)
+  both took 48 frames for 8192 B per direction with no errors. The standard
+  routine remains the default and saves 49 B.
 - [Next IM2 game example](examples/next_im2_rx.inc) for re-arming after
   batch reads, with tests for residual input, backpressure and RX faults.
 
