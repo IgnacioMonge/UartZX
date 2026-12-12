@@ -1,18 +1,14 @@
 """End-to-end z88dk C binding tests compiled with zcc (sccz80 & zsdcc) and executed on Z80."""
 
-import re
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from harness import ORG, ROOT, Driver
+from harness import Driver
 from test_divmmc import ZxUnoUart
 from test_next import NextUart
 from test_next_phase3 import NextIm2Uart, ZxnDmaNextUart
-
-BINDINGS = ROOT / "bindings" / "z88dk"
-SRC = ROOT / "src"
+from test_z88dk_lib import BINDINGS, SRC, compile_c, library
 
 DIVMMC_C = """
 #include <stdint.h>
@@ -264,37 +260,24 @@ class NextPhase3Device(ZxnDmaNextUart, NextIm2Uart):
     pass
 
 
-def compile_c_driver(target, clib, c_source, asm_file):
+def binding_cases(target, backend, program):
+    """Run the same C ABI checks against the archive and the complete object."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        (tmp / "app.c").write_text(c_source)
-        cmd = [
-            "zcc", f"+{target}", "-vn", f"-clib={clib}", "-startup=31",
-            f"-pragma-define:CRT_ORG_CODE={ORG:#x}", "-m",
-            f"-I{BINDINGS.as_posix()}",
-            f"-Ca-I{SRC.as_posix()}",
-            f"-Ca-I{BINDINGS.as_posix()}",
-            "app.c", asm_file.as_posix(), "-o", "app",
-        ]
-        done = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True)
-        if done.returncode or done.stdout or done.stderr:
-            raise AssertionError(f"{' '.join(cmd)}:\n{done.stdout}{done.stderr}")
-        code = (tmp / "app_CODE.bin").read_bytes()
-        symbols = {
-            name: int(value, 16)
-            for name, value in re.findall(
-                r"^(\w+)\s+= \$([0-9A-F]+) ;", (tmp / "app.map").read_text(), re.M
-            )
+        library(tmp, backend)
+        links = {
+            "library": (f"-L{tmp}", f"-luartzx_{backend}"),
+            "object": (f"-Ca-I{SRC}", f"-Ca-I{BINDINGS}", BINDINGS / f"uartzx_{backend}.asm"),
         }
-        return {ORG: code}, symbols
+        for clib in ("new", "sdcc_iy", "sdcc_ix"):
+            for kind, args in links.items():
+                yield clib, kind, compile_c(tmp, target, program, *args, clib=clib)
 
 
 class Z88dkBindings(unittest.TestCase):
     def test_divmmc_c_bindings_across_compilers(self):
-        asm = BINDINGS / "uartzx_divmmc.asm"
-        for clib in ("new", "sdcc_iy", "sdcc_ix"):
-            with self.subTest(clib=clib):
-                linked = compile_c_driver("zx", clib, DIVMMC_C, asm)
+        for clib, kind, linked in binding_cases("zx", "divmmc", DIVMMC_C):
+            with self.subTest(clib=clib, link=kind):
                 uart = ZxUnoUart()
                 d = Driver((), uart, linked=linked)
                 uart.feed(b"\xDE")  # stale byte discarded by uartzx_init
@@ -345,10 +328,8 @@ class Z88dkBindings(unittest.TestCase):
                 self.assertEqual(uart.errors, [])
 
     def test_next_c_bindings_across_compilers(self):
-        asm = BINDINGS / "uartzx_next.asm"
-        for clib in ("new", "sdcc_iy"):
-            with self.subTest(clib=clib):
-                linked = compile_c_driver("zxn", clib, NEXT_C, asm)
+        for clib, kind, linked in binding_cases("zxn", "next", NEXT_C):
+            with self.subTest(clib=clib, link=kind):
                 uart = NextPhase3Device()
                 uart.timing = 7
                 d = Driver((), uart, linked=linked)

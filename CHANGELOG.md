@@ -15,7 +15,7 @@ from its first release.
   sources in `bindings/z88dk/lib/`): build the list into a library once and
   link it with `-l`. A C program that calls `uartzx_init`, `uartzx_write` and
   `uartzx_read` (`zsdcc`) grows by `88 B` on divMMC, `234 B` on Next and
-  `358 B` on AY, against `568 B`, `1477 B` and `933 B` with the single
+  `358 B` on AY, against `564 B`, `1473 B` and `929 B` with the single
   objects. The libraries also serve assembly programs built with
   `z88dk-z80asm`.
 - `z88dk` C bindings for the AY backend (`uartzx_ay.lst`, `uartzx_ay.asm`),
@@ -31,7 +31,7 @@ from its first release.
 - Each routine of the 256-byte ring as a leaf of its own
   (`src/ring256_init.inc`, `_used`, `_free`, `_push`, `_pop`, `_drain`);
   `ring256.inc` still includes them all. The Next IM2 receiver now needs
-  `42 B` of ring code instead of `134 B`.
+  `42 B` of ring code with a single-byte consumer, or `60 B` with batch reads.
 - `uart_ring_read` (`src/ring256_read.inc`, `30 B`) and `uartzx_ring_read()`:
   copy up to `B` queued bytes out of the ring in one call, `37 T` a byte.
 - Optional Next divisor tables for 19200, 38400, 460800 and 921600 baud
@@ -54,9 +54,23 @@ from its first release.
   applications whose only single-byte transmitter is `uart_try_write`. With
   `next_try_write.inc` it takes 183 B instead of 241 B; `next_core.inc` is
   unchanged. [Integration](docs/integration.md#simultaneous-next-rx-and-tx)
+- [Optional divMMC duplex example](examples/divmmc_duplex_shared.inc) sharing
+  one data-register selection for simultaneous RX and TX. At 3.5 MHz and
+  115200 baud the model measured 389 T per synchronised pair against 420 T.
+  The original remains the default. It saves 32 B and handles some arrival
+  offsets faster. Hardware comparison of the new variant is pending.
+- [Next IM2 game example](examples/next_im2_rx.inc) for re-arming after
+  batch reads, with tests for residual input, backpressure and RX faults.
 
 ### Changed
 
+- Next `uart_read_block_now` and `uart_write_block_fast` use 64 and 70 T per
+  byte in steady state, down from 66 and 72 T before hardware waits. Each
+  routine costs one extra byte. A regression exercises 32 KiB per direction
+  at 2 Mbaud with 480 B already queued in RX.
+- Smaller C boolean returns save one byte per linked wrapper. Both library
+  and whole-object tests now cover divMMC and Next with `new`, `sdcc_iy`
+  and `sdcc_ix`.
 - `uart_dma_read_block` (`src/next_dma_block.inc`) shrinks from `123 B` to
   `105 B`, and its code around a burst from 559–573 T to 470–483 T. Every
   port access and every result equalled the 1.0.0 routine in a one-off
@@ -72,7 +86,7 @@ from its first release.
   timing and register contract are unchanged.
 - The single objects `uartzx_next.asm` and `uartzx_divmmc.asm` are now made
   of the library modules and include every one of them, the new tables and
-  ring routines too: the same C program is `107 B` larger on Next and `51 B`
+  ring routines too: the same C program is `103 B` larger on Next and `47 B`
   larger on divMMC than with 1.0.0. Link the library to avoid it.
 - The bindings export the assembly names (`uart_*`, `UART_*`, `NEXTREG_*`)
   as public symbols; 1.0.0 exported only `_uartzx_*`.
@@ -88,9 +102,13 @@ from its first release.
 
 ### Fixed
 
-- The README rows for the Next ring paths left out `next_read_block_now.inc`
-  (`29 B`), which `uart_ring_drain_fast` calls: a program built from them
-  did not assemble, and their totals were `29 B` short.
+- The block-send regression now counts arrivals through RET and the next
+  RX attempt. A 574-byte fast send at 2 Mbaud can already lose input.
+- The [polling example](examples/game_frame_loop.inc) and integration guide
+  now distinguish paced messages from continuous RX and separate polling
+  from IM2. One drain per 50 Hz frame cannot handle 2 Mbaud without flow
+  control. The Next ring recipes include the required `next_read_block_now.inc`
+  and use the measured batch-reader sizes.
 - `bindings/z88dk/README.md` left `uartzx_baud_576000` out of its list of
   baud tables.
 

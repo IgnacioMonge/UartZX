@@ -3,8 +3,7 @@
     SECTION code_user
 _uartzx_tx_idle:
     call uart_tx_idle
-    sbc a, a
-    and 1
-    ld l, a
-    ld h, 0
+    ld hl, 0
+    ret nc
+    inc l
     ret

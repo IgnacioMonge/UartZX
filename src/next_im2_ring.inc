@@ -8,12 +8,11 @@
 ;   - Caller owns NextReg 0xC0 (Hardware IM2 enable + vector LSB bits 7..5),
 ;     Z80 IM 2 setup, and vector table slot 1 (offset +2/+3 -> uart_im2_rx_isr).
 ;   - Call uart_ring_init BEFORE uart_im2_enable so uart_ring_page is valid.
-;   - SPSC discipline: uart_im2_rx_isr is the sole writer to the UART0 RX FIFO
-;     and uart_ring_head; main-line code reads RX data ONLY via uart_ring_pop
-;     and reads uart_rx_errors / flushes only while UART0 RX IRQ is masked or
-;     under DI. If main-line code calls uart_write while IM2 RX is active and
-;     uart_write sees an RX error, main-line uart_latch_rx_error is a non-atomic
-;     RMW on uart_rx_errors; wrap TX/error checks with DI if mixed with IRQs.
+;   - While armed, only the ISR drains UART0 RX and advances uart_ring_head.
+;     Main code consumes via uart_ring_pop or uart_ring_read. Mask RX or use
+;     DI during re-arm, error checks and recovery. TX status reads can also
+;     latch RX errors (non-atomic read/modify/write). Serialize each attempt
+;     with the ISR, using uart_try_write to keep the masked interval short.
 ;   - Anti-livelock, Early-RETI & NextReg 0xCA semantics (ZX Next FPGA VHDL / 3.02.04):
 ;     In im2_peripheral.vhd / im2_device.vhd, IM2 pending latch im2_int_req sets
 ;     only on a rising edge of uart0_rx_avail or uart0_rx_near_full while 0xC6

@@ -4,12 +4,11 @@
 ; byte and BC = bytes left. Destroys A.
 ; On the Next nothing is read while it sends: the 512-byte RX FIFO takes what
 ; arrives meanwhile, and a byte that does not fit is lost (the overflow still
-; latches). With both FIFOs empty and the ESP sending at the same rate, input
-; is lost past 575 bytes at 115200 baud, and sooner when the line outruns
-; this loop (about 183 T-states a byte): past 391 bytes at 2000000 baud and
-; 28 MHz. Split long sends and drain input between the parts. On the Next,
-; uart_write_block_fast (next_write_block.inc) keeps up with that line in
-; the model, which leaves out the Next's wait states: 574 bytes there. The divMMC and AY ports hold the ESP back with CTS instead.
+; latches). At 2 Mbaud 8N1 an empty FIFO fills in 2.56 ms. Drain RX before
+; sending and budget through the next data read, including time after RET.
+; The same constraint applies to uart_write_block_fast. For unpredictable
+; CTS stalls, service RX between uart_try_write attempts. The divMMC and AY
+; ports rely on the ESP honouring CTS.
 uart_write_block:
     ld a, b
     or c

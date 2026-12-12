@@ -4,8 +4,7 @@
 _uartzx_ring_push:
     ld a, l
     call uart_ring_push
-    sbc a, a
-    and 1
-    ld l, a
-    ld h, 0
+    ld hl, 0
+    ret nc
+    inc l
     ret

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from harness import ORG, ROOT, Driver, assemble, sjasmplus, source, z80asm
 from test_divmmc import ZxUnoUart
-from test_next import FRAMING, FlushStatusUart, NextUart
+from test_next import FRAMING, OVERFLOW, FlushStatusUart, NextUart
 
 BSS = 0xD000
 RING = 0xC000
@@ -19,7 +19,7 @@ class Ring256(unittest.TestCase):
         cases = (
             ("divmmc", ("divmmc_core.inc", "ring256.inc"), ("divmmc_vars.inc", "ring256_vars.inc"), 77),
             ("next", ("next_core.inc", "next_read_block_now.inc", "ring256.inc", "next_ring256_fast.inc"),
-             ("next_vars.inc", "ring256_vars.inc"), 209 + 29),
+             ("next_vars.inc", "ring256_vars.inc"), 209 + 30),
         )
         for name, code_parts, var_parts, base_size in cases:
             with self.subTest(backend=name), tempfile.TemporaryDirectory() as tmp:
@@ -314,7 +314,7 @@ class Ring256(unittest.TestCase):
         tx_buf = 0xD200
         example = (ROOT / "examples" / "game_frame_loop.inc").as_posix()
 
-        # Next: 50 Hz frame loop with TX stall recovery and full RX integrity.
+        # Next: small paced burst with TX stalled during the first two frames.
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             wrapper = tmp / "next_game.asm"
@@ -323,6 +323,7 @@ class Ring256(unittest.TestCase):
                 f'    include "{source("next_read_block_now.inc")}"\n'
                 f'    include "{source("next_try_write.inc")}"\n'
                 f'    include "{source("ring256.inc")}"\n'
+                f'    include "{source("ring256_read.inc")}"\n'
                 f'    include "{source("next_ring256_fast.inc")}"\n'
                 "GAME_RING_DRAIN EQU uart_ring_drain_fast\n"
                 "GAME_TRY_WRITE  EQU uart_try_write\n"
@@ -347,7 +348,9 @@ class Ring256(unittest.TestCase):
             ptr = tx_buf
             rem = len(tx_payload)
             received = bytearray()
+            start = d.elapsed
             for frame in range(12):
+                d.elapsed = start + frame * 560_000  # 28 MHz, 50 Hz
                 if frame == 2:
                     uart.tx_stuck = False
                 took = d.call("game_net_frame_step", hl=ptr, b=64, c=min(rem, 16))
@@ -359,11 +362,38 @@ class Ring256(unittest.TestCase):
                     if not d.carry:
                         break
                     received.append(d.m.a)
-                d.elapsed += 69888
             self.assertEqual(rem, 0)
             self.assertEqual(bytes(uart.sent), tx_payload)
             self.assertEqual(bytes(received), rx_payload)
             self.assertEqual(uart.errors, [])
+
+            # At 2 Mbaud a 20 ms gap overflows even with the whole ring free.
+            # With more frequent service the same 4000-byte stream survives.
+            stream = bytes((i * 13 + 1) & 255 for i in range(4000))
+            for period, budget in ((560_000, 255), (128 * 140, 128)):
+                with self.subTest(period=period):
+                    uart = NextUart()
+                    d = Driver((wrapper,), uart)
+                    d.call("uart_ring_init", a=RING_PAGE)
+                    uart.feed(stream, spacing=140)
+                    received = bytearray()
+                    start = d.elapsed
+                    for tick in range(34):
+                        due = start + tick * period
+                        self.assertLessEqual(d.elapsed, due)
+                        d.elapsed = due + 17
+                        d.call("game_net_frame_step", hl=tx_buf, b=budget, c=0)
+                        if d.byte("uart_rx_errors"):
+                            break
+                        d.elapsed += 17
+                        d.call("uart_ring_read", hl=tx_buf, b=budget)
+                        received.extend(d.m.memory[tx_buf:d.m.hl])
+                    if period == 560_000:
+                        self.assertEqual((tick, d.byte("uart_rx_errors")), (1, OVERFLOW))
+                    else:
+                        self.assertEqual((d.byte("uart_rx_errors"), uart.overflow), (0, False))
+                        self.assertEqual(received, stream)
+                    self.assertEqual(uart.errors, [])
 
         # divMMC: same non-blocking frame step API.
         with tempfile.TemporaryDirectory() as tmp:

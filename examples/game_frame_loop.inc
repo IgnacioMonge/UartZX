@@ -1,4 +1,4 @@
-; Non-blocking 50 Hz / 60 Hz game-frame network service step.
+; Non-blocking polling step. Use next_im2_rx.inc instead with UART0 RX IRQs.
 ; Works with either Next or divMMC/ZX-Uno. Define two aliases before including:
 ;   Next:
 ;     GAME_RING_DRAIN EQU uart_ring_drain_fast
@@ -7,10 +7,12 @@
 ;     GAME_RING_DRAIN EQU uart_ring_drain
 ;     GAME_TRY_WRITE  EQU uart_try_write_fast
 ;
-; Keep B (RX budget) and C (TX budget) bounded well within your frame budget
-; (69,888 T at 3.5 MHz; ~560,000 T at 28 MHz) so a busy network never drops a
-; video frame. At 2 Mbaud on Next without CTS, draining up to 255 bytes per
-; frame keeps well ahead of the ~200 B/ms wire rate (~16,900 T worst-case).
+; Once per frame is for paced messages only. At 2 Mbaud 8N1, 4000 bytes
+; arrive per 50 Hz frame and the Next's empty FIFO fills in 2.56 ms.
+; For continuous input, negotiate flow control or service RX between frames.
+; Consume the ring between calls (uart_ring_read for batches). At 28 MHz
+; the tests service 128 bytes every 17920 T with C=0, including the copy.
+; Budget TX, processing, wait states and interrupts for your own workload.
 ;
 ; In:  HL = pending TX buffer, B = max RX bytes (0..255), C = max TX bytes (0..255)
 ; Out: A  = RX bytes moved into the 256-byte ring (0..B)

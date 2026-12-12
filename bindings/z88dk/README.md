@@ -30,9 +30,9 @@ A program that calls only `uartzx_init`, `uartzx_write` and `uartzx_read`
 
 | Backend | Library | Whole object | Saved |
 |---|---:|---:|---:|
-| divMMC / ZX-Uno | `+88 B` | `+568 B` | `480 B` |
-| ZX Spectrum Next | `+234 B` | `+1477 B` | `1243 B` |
-| AY-3-8912 | `+358 B` | `+933 B` | `575 B` |
+| divMMC / ZX-Uno | `+88 B` | `+564 B` | `476 B` |
+| ZX Spectrum Next | `+234 B` | `+1473 B` | `1239 B` |
+| AY-3-8912 | `+358 B` | `+929 B` | `571 B` |
 
 The library is plain `z80` code and also serves assembly programs built with
 `z88dk-z80asm`: reference `uart_init`, `uart_read`... as `EXTERN` and link
@@ -101,6 +101,10 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
   `uartzx_im2_rx_isr`):** core >= 3.02.00 UART0 RX vector helper draining into
   the 256-byte ring (`uartzx_ring_init()` must run first; caller sets up
   `NextReg 0xC0` and installs `uartzx_im2_rx_isr` at vector slot 1).
+  With RX armed, only the ISR drains the FIFO. Consume via `uartzx_ring_read()`
+  or `uartzx_ring_pop()`. Check for a masked source after consuming a batch.
+  Serialize TX status reads with the ISR using short `uartzx_try_write()`
+  attempts, as both paths may update the RX error latch.
   `uartzx_im2_rx_isr` executes Early-RETI (`di; call uart_im2_early_reti`
   before draining, exiting via `ei; ret`) to eliminate the FPGA
   `im2_peripheral.vhd` rising-edge blind window at 2 Mbaud (hardware-verified

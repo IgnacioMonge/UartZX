@@ -15,13 +15,13 @@ BSS = 0xC000
 CORE = {"divmmc": 77, "next": 209, "ay": 332}
 NEXT_CORE_TRY = 151  # next_core.inc without the blocking writer
 COMPLETE = {"divmmc": 156, "next": 354, "ay": 435}
-ALL = {"divmmc": 205, "next": 783, "ay": 585}
+ALL = {"divmmc": 205, "next": 785, "ay": 585}
 STATE = {"divmmc": 1, "next": 2, "ay": 3}
 LEAVES = {
     "divmmc": {"ready": 12, "flush": 12, "read_block": 55, "try_write_fast": 25},
     "next": {"ready": 19, "flush": 51, "read_block": 44, "reset": 23,
              "esp_reset": 31, "baud_9600": 16, "try_write": 32, "flush_budget": 51,
-             "tx_idle": 20, "baud_khz": 32, "flow": 32, "read_block_now": 29},
+             "tx_idle": 20, "baud_khz": 32, "flow": 32, "read_block_now": 30},
     "ay": {"ready": 11, "flush": 38, "read_block": 11},
 }
 
@@ -123,7 +123,7 @@ class Modularity(unittest.TestCase):
                 self.check_configuration("divmmc", ("divmmc_core.inc", "send_" + leaf + ".inc"), CORE["divmmc"] + cost)
         self.check_configuration("ay", ("ay_init_keep_mixer.inc", "ay_core.inc"), CORE["ay"] + 43)
         # The fast sender does not pull in the generic block/string sender.
-        self.check_configuration("next", ("next_core.inc", "next_write_block.inc"), CORE["next"] + 49)
+        self.check_configuration("next", ("next_core.inc", "next_write_block.inc"), CORE["next"] + 50)
 
     def test_next_core_try_drops_only_the_blocking_writer(self):
         # State first, so both cores address it alike.

@@ -151,7 +151,7 @@ class NextPhase3(unittest.TestCase):
                                "next_ring256_fast.inc", "next_im2_ring.inc"),
              ("next_vars.inc", "ring256_vars.inc"),
              ("uart_init", "uart_ring_init", "uart_im2_enable", "uart_im2_disable", "uart_im2_rx_isr"),
-             209 + 29 + 134 + 72 + 91),
+             209 + 30 + 134 + 72 + 91),
         )
         for name, code_parts, var_parts, pubs, expected_code in cases:
             with self.subTest(leaf=name), tempfile.TemporaryDirectory() as tmp:
@@ -334,6 +334,45 @@ class NextPhase3(unittest.TestCase):
         d.call("uart_im2_enable", a=0x02)
         d.call("uart_im2_disable")
         self.assertEqual(uart.int_en_2, 0x54)
+        self.assertEqual(uart.errors, [])
+
+    def test_game_im2_consumer_rearms_only_when_masked(self):
+        parts = ("next_core.inc", "next_read_block_now.inc", "ring256_init.inc",
+                 "ring256_free.inc", "ring256_used.inc", "ring256_read.inc",
+                 "next_ring256_fast.inc", "next_im2_ring.inc", ROOT / "examples/next_im2_rx.inc",
+                 "next_vars.inc", "ring256_vars.inc")
+        with tempfile.TemporaryDirectory() as folder:
+            tmp = Path(folder)
+            includes = [source(p) for p in parts]
+            self.assertEqual(sjasmplus(tmp, "sj", includes), z80asm(tmp, "z80", includes))
+        uart = NextIm2Uart(int_en_2=0x54)
+        d = Driver(parts, uart)
+        d.call("uart_ring_init", a=RING_PAGE)
+
+        def service(masked):
+            d.call("game_im2_service", iff1=False, iff2=False)
+            self.assertEqual((d.carry, uart.int_en_2), (masked, 0x54 if masked else 0x55))
+            self.assertEqual((d.m.iff1, d.m.iff2), (False, False))
+
+        service(False)
+        data = bytes((i * 7) & 255 for i in range(512))
+        uart.feed(data)
+        service(False)  # armed: the main loop must not race the ISR for these bytes
+        self.assertEqual(d.byte("uart_ring_head"), 0)
+        d.call("uart_im2_rx_isr", iff1=False, iff2=False)
+        self.assertEqual((uart.int_en_2, len(uart.fifo)), (0x54, 257))
+        for pos in range(0, 512, 128):
+            d.call("uart_ring_read", hl=BUFFER + pos, b=128, iff1=True, iff2=True)
+            self.assertEqual(d.m.a, 128)
+            service(pos < 256)  # first two refills leave the ring full
+        self.assertEqual(bytes(d.m.memory[BUFFER:BUFFER + 512]), data)
+        self.assertEqual((len(uart.fifo), d.byte("uart_rx_errors")), (0, 0))
+
+        d.call("uart_im2_disable")
+        uart.feed([None, 0x42])
+        service(True)  # framing fault with free space, CF alone would miss it
+        self.assertEqual((d.byte("uart_rx_errors"), len(uart.fifo)), (FRAMING, 1))
+        service(True)  # leave recovery to the caller
         self.assertEqual(uart.errors, [])
 
     def test_im2_early_reti_order_prevents_vhdl_edge_loss(self):

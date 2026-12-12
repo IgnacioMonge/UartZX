@@ -18,7 +18,7 @@ uart_read_block_now_poll:
     inc b                       ; UART_RX
     ini                         ; store, advance HL, return B to UART_TX
     dec d
-    jr nz, uart_read_block_now_poll
+    jp nz, uart_read_block_now_poll ; 64 T/byte while data is queued
     scf
     ret
 uart_read_block_now_stop:

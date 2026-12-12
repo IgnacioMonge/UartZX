@@ -188,11 +188,13 @@ that defines it and resolved at link time. An assembly program that calls
 `uart_init`, `uart_read` and `uart_write` links the core and its state, and
 no more (`tests/test_z88dk_lib.py`).
 
-The ring is split the same way. `ring256.inc` is the whole of it, 134 bytes;
-`ring256_init.inc`, `_used`, `_free`, `_push`, `_pop`, `_drain` and `_read`
-are its routines one by one. The Next interrupt receiver calls `_free`, and
-the program adds `_init` and what it reads with: 42 bytes of ring code with
-`_pop`.
+The 134-byte `ring256.inc` includes the six original leaves (`_init`, `_used`,
+`_free`, `_push`, `_pop` and `_drain`). Add `ring256_read.inc` for batch
+copies. When selecting individual leaves for Next IM2, combine `_init` and
+`_free` with either `_pop` (42 B total) or `_used` and `_read` (60 B total).
+Reserve an aligned RAM page and the three bytes in `ring256_vars.inc`.
+`uart_ring_read` copies up to B bytes into HL, returns the count in A and
+advances HL. B=0 copies nothing here. For `uart_read_block_now` it means 256.
 
 ## Classic fast contract and failure ownership
 
@@ -285,6 +287,22 @@ On return, keep the updated pointers and counts even on failure. If carry is
 set and the latch is zero, HL still points to the byte to retry within the
 application's deadline. A nonzero latch requires application recovery.
 Continue servicing RX after TX finishes if the protocol expects more data.
+
+For synchronised transfers, [the shared-selection version](../examples/divmmc_duplex_shared.inc)
+is a drop-in alternative with the same entry point. Include only one version,
+after `divmmc_try_write_fast.inc`. The usual example costs 63 B. The alternative
+costs 95 B, needs no extra state and uses at most six bytes of internal stack.
+It samples status once and can read and write through one data selection.
+Keep exclusive access to the UART. An interrupt handler using another indexed
+register must restore the selection.
+
+At 3.5 MHz and 115200 baud with the first RX byte ready, the model took
+389 T per pair in steady state (420 T with the usual example). For 8192 B
+per direction in 128-byte chunks, including the end of transmission, this
+gave 8.989 versus 8.326 kB/s per direction. The alternative won only 135 of
+304 initial offsets in a 128-byte test and lost up to 2.71% at other offsets.
+Keep the usual example for general use. Measure both with the actual ESP,
+CTS timing and application load before choosing the alternative.
 
 ## Next compatible adapter
 
@@ -394,9 +412,13 @@ it; the additional byte preserves a different responsibility.
 
 The driver does not own a ring or call application code. A generic block
 send does not receive while sending; a faster sender changes the time budget
-but does not remove this obligation. With flow disabled and equal-rate traffic, 512 TX bytes
-and 128 RX bytes pending overflow in the model at 115200/3.5 MHz, despite
-the empty-FIFO 575-byte figure. Never use that figure as a chunk limit.
+but does not remove this obligation. Count the interval through the first
+subsequent RX data read. In the model at 2 Mbaud and 28 MHz, with the
+first RX byte at T=0 and empty FIFOs, a fast write of 574 bytes overflows
+between the last OUT and RET. At 115200 baud and 3.5 MHz a generic
+575-byte send returns with no loss, but the next RX call is already too
+late. With 128 bytes pending, even a 512-byte send overflows. There is no
+fixed safe TX chunk size.
 
 For initial RX occupancy R, baud b, CPU frequency f and a receive-free
 interval T in CPU T-states, require
@@ -444,10 +466,19 @@ An existing error prevents all port reads. A new error is latched before the
 driver consumes the affected sample's data. The driver preserves E and IFF.
 
 With one queued byte, room for two and no further arrivals, this call takes
-137 T-states in the Z80 model. The gap-tolerant `uart_read_block` takes 5499
-while polling for a second byte. An initially empty FIFO costs 66 T-states
-with either entry. A full, already queued 256-byte block takes 18221 and
-20003 T-states respectively, excluding interrupts and hardware wait states.
+150 T-states in the Z80 model. The gap-tolerant `uart_read_block` takes 5586
+while polling for a second byte. An initially empty FIFO costs 86 and 66 T
+respectively. A full, already queued 256-byte block takes 16434 and 18736 T,
+excluding interrupts and hardware wait states.
+
+At 28 MHz and 2 Mbaud the budget is 140 T per simultaneous RX/TX byte pair.
+`uart_read_block_now` and `uart_write_block_fast` use 64 + 70 T in their
+steady loops. Calls, setup, waits and processing all use the remaining time.
+In `test_fast_duplex_with_pending_input`, 480 B were queued before 32 KiB of
+new input and 32 KiB of output. Draining up to 128 B before each 128 B send
+preserved the stream with 17 T per CALL and 100 T extra work per iteration.
+Sending the first block before draining lost input. This is a finite model
+test with no CTS stalls or physical waits.
 
 For RX progress **even when TX stalls**, preserve SpecTalkZX's scheduling
 outside the writer: service RX with room, attempt TX and publish RX faults.
@@ -476,6 +507,32 @@ guarantee RX continuity through a stuck transmitter. The regression services
 RX between immediate attempts with TX stuck full and preserves 1024 incoming
 bytes at 140 and 304 T-states/byte. It uses a linear buffer with room and no
 competing work; an application must establish its own ring and timing budget.
+
+### Polling and interrupt-driven games
+
+Choose a single RX owner. [The polling step](../examples/game_frame_loop.inc)
+takes a byte budget per call. At 50 Hz one call can drain at most 255 B per
+frame, while 2 Mbaud 8N1 delivers 4000 B in that time. The empty hardware
+FIFO covers 2.56 ms. With flow off, the 28 MHz regression feeds the same
+4000 B to two schedules. One call per frame overflows. Polling every 17920 T
+with a budget of 128, TX idle and a batch copy via `uart_ring_read` preserves
+all bytes. A slower consumer needs pacing or negotiated flow control.
+
+For [Hardware IM2](../examples/next_im2_rx.inc), set up the interrupt vector
+as described in [the ISR header](../src/next_im2_ring.inc). Reserve 24 B of
+stack for the ISR including the interrupted PC. Under DI initialise the
+ring, then call `game_im2_service` to arm RX available. In normal operation
+only the ISR drains RX. Consume data with `uart_ring_read` in the main loop
+and save its result. Under DI call `game_im2_service` after each batch, then
+restore interrupts. This checks whether the ISR paused while the consumer
+was copying. It enables the source before draining residual bytes when
+re-arming. The example changes NextReg selection.
+
+Carry set means RX is paused. If `uart_rx_errors` is clear, free space and
+retry. On an error, keep RX masked, discard invalid protocol state, recover
+the UART and resynchronise before re-arming. Serialise TX status reads with
+the ISR because both update the error latch. Prefer one `uart_try_write`
+per short critical section. Keep DMA off this UART while IM2 owns it.
 
 ## Next TX completion and effective fast rates
 

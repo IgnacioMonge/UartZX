@@ -12,7 +12,7 @@
 ;   - TX DMA to UART_TX (0x133B) is intentionally omitted: real Next core
 ;     3.02.04 silicon re-transmits stale TX FIFO BRAM contents across A->B
 ;     (default, 4T, 2T) and B->A (0x79) DMA modes. Use uart_write_block_fast
-;     (next_write_block.inc, 72 T/B) for TX.
+;     (next_write_block.inc, 70 T/B) for TX.
 ;   - zxnDMA has NO per-byte hardware handshake with the UART FIFO: bursts run
 ;     ONLY when status bit 3 (RX_NEAR_FULL, >= 384 bytes in the 512-byte RX FIFO)
 ;     is set and uart_rx_errors == 0, clamped to 384 bytes.

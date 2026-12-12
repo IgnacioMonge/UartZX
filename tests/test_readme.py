@@ -36,6 +36,36 @@ class Esp(ZxUnoUart):
 
 
 class Readme(unittest.TestCase):
+    def test_next_receive_recipes(self):
+        # Build the actual include lists, including the DMA tail reader.
+        def recipe(text, marker):
+            row, = (line for line in text.splitlines() if line.startswith("| **") and marker in line)
+            files = re.findall(r"`(\w+\.inc)`", row.split("|")[2])
+            sizes = [int(n) for n in re.findall(r"\+(\d+) B", row.split("|")[3])]
+            return files, sizes
+
+        def recipes(path):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            bulk, (dma_size, ring_size) = recipe(text, "`next_dma_block.inc`")
+            im2, (im2_size,) = recipe(text, "`next_im2_rx.inc`")
+            split = bulk.index("next_dma_block.inc")
+            self.assertIn("next_read_block_now.inc", bulk[:split])
+            return ((bulk[:split + 1], dma_size, 0),
+                    (bulk[:split] + bulk[split + 1:], ring_size, 3),
+                    (im2, im2_size, 3))
+
+        selections = recipes("README.md")
+        for lang in ("es", "de", "fr"):
+            self.assertEqual(recipes(f"README.{lang}.md"), selections)
+        for files, extra, state in selections:
+            with self.subTest(files=files), tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                includes = [(ROOT / ("examples" if f == "next_im2_rx.inc" else "src") / f).as_posix()
+                            for f in files]
+                code = sjasmplus(tmp, "sj", includes)
+                self.assertEqual(code, z80asm(tmp, "z80", includes))
+                self.assertEqual(len(code), 209 + 2 + extra + state)
+
     def test_portable_receive_step_for_all_backends(self):
         for backend, device in (("divmmc", ZxUnoUart), ("next", NextUart), ("ay", AyUart)):
             with self.subTest(backend=backend), tempfile.TemporaryDirectory() as tmp:

@@ -767,7 +767,7 @@ class Next(unittest.TestCase):
 
         self.uart.feed(b"AB", spacing=BYTE)
         d.io = 0
-        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=2), 152)
+        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=2), 150)
         self.assertEqual((d.carry, d.m.hl, d.m.d, d.io), (False, BUFFER + 1, 1, 3))
         d.elapsed += BYTE  # the second byte arrives between calls
         d.call("uart_read_block_now", hl=d.m.hl, b=d.m.d)
@@ -780,7 +780,7 @@ class Next(unittest.TestCase):
         self.uart.feed(data)
         d.m.memory[BUFFER + 256] = 0xA5
         d.m.iff1 = d.m.iff2 = True
-        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=0, e=0x5A), 16941)
+        self.assertEqual(d.call("uart_read_block_now", hl=BUFFER, b=0, e=0x5A), 16434)
         self.assertEqual((d.carry, d.m.hl, d.m.d, d.m.e), (True, BUFFER + 256, 0, 0x5A))
         self.assertEqual(bytes(d.m.memory[BUFFER:BUFFER + 257]), data[:256] + bytes([0xA5]))
         self.assertEqual((d.io, d.m.iff1, d.m.iff2), (512, True, True))
@@ -842,27 +842,37 @@ class Next(unittest.TestCase):
         self.assertEqual((d.carry, self.uart.sent), (False, b"AT+GMR\r\n"))
 
     def test_block_send_holds_input_back(self):
-        # uart_write_block reads no input. Both FIFOs start empty and the ESP
-        # sends at the same rate. At 115200 baud and 3.5 MHz the line paces
-        # the send and 575 bytes fill the RX FIFO. At 2000000 baud and 28 MHz,
-        # 140 T-states a byte, the send loop is the slower side and 391 do.
-        # uart_write_block_fast keeps up with that line: 574.
-        for routine, byte, length, lost in (
-            ("uart_write_block", BYTE, 575, False),
-            ("uart_write_block", BYTE, 576, True),
-            ("uart_write_block", 140, 391, False),
-            ("uart_write_block", 140, 392, True),
-            ("uart_write_block_fast", 140, 574, False),
-            ("uart_write_block_fast", 140, 575, True),
+        # Both FIFOs start empty. A byte can overflow RX between the last
+        # OUT and RET, or even between RET and the next reader's first IN.
+        for routine, byte, length, lost_at_ret, lost_at_read in (
+            ("uart_write_block", BYTE, 574, False, False),
+            ("uart_write_block", BYTE, 575, False, True),
+            ("uart_write_block", BYTE, 576, True, True),
+            ("uart_write_block", 140, 391, False, False),
+            ("uart_write_block", 140, 392, True, True),
+            ("uart_write_block_fast", 140, 573, False, False),
+            ("uart_write_block_fast", 140, 574, True, True),
+            ("uart_write_block_fast", 140, 575, True, True),
         ):
             with self.subTest(routine=routine, byte=byte, length=length):
                 uart = NextUart()
                 uart.byte = byte
                 d = Driver(PARTS, uart)
-                uart.feed(bytes(1024), spacing=byte)
+                uart.feed(bytes(range(256)) * 4, spacing=byte)
                 d.call(routine, hl=BUFFER, bc=length)
-                self.assertFalse(d.carry)
-                self.assertEqual(uart.overflow or self.errors(d) == OVERFLOW, lost)
+                self.assertEqual((d.carry, len(uart.sent)), (False, length))
+                uart._advance()  # settle hardware events through RET, without reading status
+                self.assertEqual(
+                    uart.overflow or self.errors(d) == OVERFLOW, lost_at_ret
+                )
+                d.elapsed += 17  # CALL uart_read_block_now
+                d.call("uart_read_block_now", hl=BUFFER, b=32)
+                self.assertEqual(self.errors(d), OVERFLOW if lost_at_read else 0)
+                count = 0 if lost_at_read else 32
+                self.assertEqual(d.m.hl, BUFFER + count)
+                self.assertEqual(
+                    bytes(d.m.memory[BUFFER : d.m.hl]), bytes(range(count))
+                )
                 self.assertEqual(uart.errors, [])
 
     def test_pending_rx_during_a_512_byte_send(self):
@@ -871,12 +881,49 @@ class Next(unittest.TestCase):
         uart.feed(bytes(128))
         uart.feed(bytes(1024), spacing=BYTE)
         d.call("uart_write_block", hl=BUFFER, bc=512)
+        uart._advance()
         self.assertTrue(uart.overflow or d.byte("uart_rx_errors") & OVERFLOW)
         self.assertEqual(uart.errors, [])
 
+    def test_fast_duplex_with_pending_input(self):
+        # 2 Mbaud at 28 MHz, 480 bytes already pending. Compare the same
+        # first burst with and without RX service, then stream both ways.
+        tx = bytes(range(256)) * 128
+        rx = bytes((i * 31 + 7) & 255 for i in range(len(tx) + 480))
+        for drain_first in (False, True):
+            with self.subTest(drain_first=drain_first):
+                uart = NextUart()
+                uart.byte = 140
+                d = Driver(PARTS, uart)
+                uart.feed(rx[:480])
+                uart.feed(rx[480:], spacing=uart.byte)
+                got = bytearray()
+                for pos in range(0, len(tx), 128):
+                    if drain_first:
+                        d.elapsed += 17
+                        d.call("uart_read_block_now", hl=BUFFER, b=128)
+                        got.extend(d.m.memory[BUFFER : d.m.hl])
+                    d.m.set_memory_block(BUFFER, tx[pos : pos + 128])
+                    d.elapsed += 17
+                    d.call("uart_write_block_fast", hl=BUFFER, bc=128)
+                    self.assertFalse(d.carry)
+                    d.elapsed += 100  # caller work per pair of blocks
+                    uart._advance()
+                    if not drain_first:
+                        self.assertTrue(uart.overflow or self.errors(d) == OVERFLOW)
+                        break
+                    self.assertEqual((uart.overflow, self.errors(d)), (False, 0))
+                if drain_first:
+                    for _ in range(4):  # drain the remaining FIFO
+                        d.call("uart_read_block_now", hl=BUFFER, b=128)
+                        got.extend(d.m.memory[BUFFER : d.m.hl])
+                    self.assertEqual((bytes(got), bytes(uart.sent)), (rx, tx))
+                    self.assertEqual((self.errors(d), uart.overflow), (0, False))
+                self.assertEqual(uart.errors, [])
+
     def test_servicing_rx_between_sends_preserves_pending_input(self):
         # 115200 at 3.5/28 MHz, 9600 at 3.5 MHz, and 2 Mbaud at 28 MHz.
-        # The latter needs block RX (~78 T/byte); the per-byte guarded read
+        # The latter needs block RX (~73 T/byte); the per-byte guarded read
         # plus consumer bookkeeping cannot sustain a 140 T/byte input stream.
         for byte in (304, 2431, 3646, 140):
             for pending in (128, 480):
@@ -973,7 +1020,7 @@ class Next(unittest.TestCase):
         _, slow, _ = self.block_send("uart_write_block", 1024, fast_line)
         _, fast, _ = self.block_send("uart_write_block_fast", 1024, fast_line)
         self.assertEqual(slow // 1024, 183)
-        self.assertEqual(fast // 1024, 72)
+        self.assertEqual(fast // 1024, 70)
 
 
 if __name__ == "__main__":

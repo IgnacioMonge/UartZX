@@ -4,8 +4,7 @@
 _uartzx_flush_budget:
     ex de, hl                   ; fastcall samples in HL -> DE
     call uart_flush_budget
-    sbc a, a
-    and 1
-    ld l, a
-    ld h, 0
+    ld hl, 0
+    ret nc
+    inc l
     ret
