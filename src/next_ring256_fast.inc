@@ -50,6 +50,5 @@ uart_ring_df_done:
     ld a, b
     ret
 uart_ring_df_full:
-    xor a
     scf
     ret

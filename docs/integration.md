@@ -194,9 +194,9 @@ that defines it and resolved at link time. An assembly program that calls
 `uart_init`, `uart_read` and `uart_write` links the core and its state, and
 no more (`tests/test_z88dk_lib.py`).
 
-The 119-byte `ring256.inc` includes six leaves (`_init`, `_used`, `_free`,
+The 115-byte `ring256.inc` includes six leaves (`_init`, `_used`, `_free`,
 `_push`, `_pop` and `_drain`). Add `ring256_read.inc` for batch copies.
-For Next IM2 the common ring leaves are `_init` with either `_pop` (31 B
+For Next IM2 the common ring leaves are `_init` with either `_pop` (28 B
 total) or `_read` (55 B total). Both drains compute free space directly.
 Reserve an aligned RAM page and the three bytes in `ring256_vars.inc`.
 `uart_ring_read` copies up to B bytes into HL, returns the count in A and

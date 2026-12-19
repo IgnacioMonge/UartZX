@@ -33,7 +33,7 @@ from its first release.
   sources in `bindings/z88dk/lib/`): build the list into a library once and
   link it with `-l`. A C program that calls `uartzx_init`, `uartzx_write` and
   `uartzx_read` (`zsdcc`) grows by `88 B` on divMMC, `227 B` on Next and
-  `358 B` on AY, against `574 B`, `1494 B` and `928 B` with the single
+  `358 B` on AY, against `570 B`, `1489 B` and `924 B` with the single
   objects. The libraries also serve assembly programs built with
   `z88dk-z80asm`.
 - `z88dk` C bindings for the AY backend (`uartzx_ay.lst`, `uartzx_ay.asm`),
@@ -49,7 +49,7 @@ from its first release.
 - Each routine of the 256-byte ring as a leaf of its own
   (`src/ring256_init.inc`, `_used`, `_free`, `_push`, `_pop`, `_drain`);
   `ring256.inc` still includes them all. The Next IM2 receiver now needs
-  `31 B` of common ring code with a single-byte consumer or `55 B` with batch reads.
+  `28 B` of common ring code with a single-byte consumer or `55 B` with batch reads.
 - `uart_ring_read` (`src/ring256_read.inc`, `44 B`) and `uartzx_ring_read()`
   copy up to 255 queued bytes with one or two `LDIR` spans at 21 T per
   byte plus setup. The consumer publishes its tail after both spans.
@@ -104,9 +104,11 @@ from its first release.
   sends and 32 KiB per direction at 2 Mbaud with 480 B already queued in
   RX. [Modelled timings](docs/design.md#block-and-ring-costs) exclude
   hardware waits.
-- The [common RX ring](docs/design.md#block-and-ring-costs) shrinks from 134 to 119 B and Next's fast drain from
-  72 to 58 B. Neither drain needs `ring256_free.inc`. Push and pop take
-  96 T each on success. Tests cover interrupts during copies, full and
+- The [common RX ring](docs/design.md#block-and-ring-costs) shrinks from
+  134 to 115 B and Next's fast drain from 72 to 57 B. Neither drain needs
+  `ring256_free.inc`. Both return in 54 T on an already full ring. A
+  successful push takes 96 T and a pop takes 84 T. An empty pop now takes
+  44 T, up from 35 T. Tests cover interrupts during copies, full and
   wrapped rings, and RX errors at the page boundary.
 - Smaller C boolean returns save one byte per linked wrapper. Both library
   and whole-object tests now cover divMMC and Next with `new`, `sdcc_iy`
@@ -127,7 +129,7 @@ from its first release.
 - The single objects `uartzx_next.asm` and `uartzx_divmmc.asm` are now made
   of the library modules and include every one of them, the new tables and
   ring routines too. Compared with 1.0.0, the same C program grows by
-  `124 B` on Next and `57 B` on divMMC. Link the library to omit unused code.
+  `119 B` on Next and `53 B` on divMMC. Link the library to omit unused code.
 - The bindings export the assembly names (`uart_*`, `UART_*`, `NEXTREG_*`)
   as public symbols; 1.0.0 exported only `_uartzx_*`.
 - The READMEs (four languages), `bindings/z88dk/README.md`,
@@ -142,6 +144,9 @@ from its first release.
 
 ### Fixed
 
+- Corrected the code size range for full drivers with `send.inc` in all
+  four READMEs and the divMMC and Next totals in [design.md](docs/design.md).
+  A regression test checks the range against assembled code and state sizes.
 - Two interrupts could restore the NextReg selector after the wrong register
   had supplied the Next baud index. Both cores now protect the timing read
   in `uart_init` and on first use of `uart_set_baud` with zeroed state.

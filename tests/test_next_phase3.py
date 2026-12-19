@@ -152,7 +152,7 @@ class NextPhase3(unittest.TestCase):
                                "next_ring256_fast.inc", "next_im2_ring.inc"),
              ("next_vars.inc", "ring256_vars.inc"),
              ("uart_init", "uart_ring_init", "uart_im2_enable", "uart_im2_disable", "uart_im2_rx_isr"),
-             CORE["next"] + 30 + 119 + 58 + 91),
+             CORE["next"] + 30 + 115 + 57 + 91),
         )
         for name, code_parts, var_parts, pubs, expected_code in cases:
             with self.subTest(leaf=name), tempfile.TemporaryDirectory() as tmp:

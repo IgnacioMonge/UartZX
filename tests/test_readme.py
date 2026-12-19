@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness import ORG, ROOT, Driver, assemble, sjasmplus, z80asm
+from harness import ORG, ROOT, Driver, assemble, sjasmplus, source, z80asm
 from test_divmmc import FloatingBus48K, NoUart, ZxUnoUart
 from test_modularity import CORE, STATE
 from test_next import FRAMING, NextUart
@@ -37,6 +37,19 @@ class Esp(ZxUnoUart):
 
 
 class Readme(unittest.TestCase):
+    def test_drop_in_sizes(self):
+        code = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for backend, state in STATE.items():
+                parts = [source(f"{backend}.inc"), source("send.inc"), source(f"{backend}_vars.inc")]
+                code.append(len(sjasmplus(Path(tmp), backend, parts)) - state)
+        sizes = f"`{min(code)}–{max(code)} B` + `{min(STATE.values())}–{max(STATE.values())} B`"
+        for path in ("README.md", "README.es.md", "README.de.md", "README.fr.md"):
+            with self.subTest(path=path):
+                lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
+                row, = (line for line in lines if line.startswith("| **") and "`src/<backend>.inc`" in line)
+                self.assertEqual(row.split("|")[3].strip(), sizes)
+
     def test_next_receive_recipes(self):
         # Build the actual include lists, including the DMA tail reader.
         def recipe(text, marker):

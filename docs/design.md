@@ -61,6 +61,10 @@ Counts include setup and exclude interrupts, contention and Next wait states.
 | Next | `uart_read_block`, 256 bytes queued | 18,736 | 15,680 | 16.3% |
 | Next | `uart_write_block_fast`, 64 bytes, empty TX FIFO | 4,554 | 3,826 | 16.0% |
 
+`uart_ring_pop` loads the tail and page together. It takes 84 T to return
+a byte and 44 T if the ring is empty. Both drains return in 54 T without
+touching the UART if the ring is already full.
+
 The ZX delay range comes from the [divTIESUS model sweep](divmmc-ab.md#why-the-304-t-model-overestimates-b).
 For short blocks, compare the original loops, the first bulk optimisation
 ([`1d9c34a`](https://github.com/IgnacioMonge/UartZX/commit/1d9c34a19f8697deb65e2c48ca4400b96581de94))
@@ -152,7 +156,7 @@ it does not apply to this hardware.
 
 ### Numbers
 
-- 163 bytes with its state byte, 187 with `send.inc` (the copied BridgeZXadv
+- 168 bytes with its state byte, 192 with `send.inc` (the copied BridgeZXadv
   driver was 195).
 - Compatible core: 77 code bytes; fast core with default failure destination:
   68, or 65 when `divmmc_fast_open.inc` runs into it without a jump. The fast
@@ -265,9 +269,9 @@ a Next adds at 28 MHz.
 |---|---|---|---|---|
 | Read, nothing pending | 62 (40 raw) | 117 | 80 | 99 |
 | Read, byte returned | 96 (74 raw) | not counted | not counted | not counted |
-| Size | 360 bytes | 360 bytes | 239 bytes | 267 bytes |
+| Size | 362 bytes | 360 bytes | 239 bytes | 267 bytes |
 
-- The 360 bytes include the 115200 table, interrupt-state-preserving reset
+- The 362 bytes include the 115200 table, interrupt-state-preserving reset
   controls and three state bytes. The duplex core alone is 204 bytes including
   state. The pre-modularity total was 331 bytes.
   Each further rate adds 16. The 360 of BridgeZXadv include three tables.

@@ -35,6 +35,5 @@ uart_ring_drain_done:
     ld a, d
     ret
 uart_ring_drain_full:
-    xor a
     scf
     ret
