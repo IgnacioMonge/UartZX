@@ -36,6 +36,14 @@ its directory. The collector connects to the Next on TCP port 6145, so no inboun
 PC listener or firewall opening is needed. Both machines must share a reachable
 network and the ESP must already be associated with Wi-Fi.
 
+At startup, `uart_init` reads the video timing once before the probe enables
+interrupts. The probe uses the returned table offset to record the timing
+in its reports and format the ESP's fast `AT+UART_CUR` command once.
+Scans, rate changes and framing-error recovery use `uart_set_baud` with
+the same saved timing. The Z80 model measures 163 T including RET, three
+UART writes and no interrupt masking per change. Flow control has its own
+separate critical section.
+
 The probe finds an inherited UART rate from the library's baud tables, uses
 volatile `AT+UART_CUR`, selects active RX with `AT+CIPRECVMODE=0` and disables
 extended IPD headers before opening a temporary diagnostic server. It does not

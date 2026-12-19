@@ -12,11 +12,11 @@ from test_next import FRAMING, NextUart
 from ay_model import AyUart
 
 BSS = 0xC000
-CORE = {"divmmc": 77, "next": 209, "ay": 332}
-NEXT_CORE_TRY = 151  # next_core.inc without the blocking writer
-COMPLETE = {"divmmc": 156, "next": 354, "ay": 435}
-ALL = {"divmmc": 205, "next": 785, "ay": 585}
-STATE = {"divmmc": 1, "next": 2, "ay": 3}
+CORE = {"divmmc": 77, "next": 201, "ay": 332}
+NEXT_CORE_TRY = 143  # next_core.inc without the blocking writer
+COMPLETE = {"divmmc": 156, "next": 346, "ay": 435}
+ALL = {"divmmc": 205, "next": 777, "ay": 585}
+STATE = {"divmmc": 1, "next": 3, "ay": 3}
 LEAVES = {
     "divmmc": {"ready": 12, "flush": 12, "read_block": 55, "try_write_fast": 25},
     "next": {"ready": 19, "flush": 51, "read_block": 44, "reset": 23,
@@ -79,7 +79,7 @@ class Modularity(unittest.TestCase):
 
     def test_next_flow_selection_example(self):
         parts = ((ROOT / "examples" / "next_flow_uart.inc").as_posix(),)
-        self.check_configuration("next", parts, 392)
+        self.check_configuration("next", parts, 384)
 
     def test_minimal_and_complete_assemble_and_link(self):
         for backend in CORE:
@@ -202,7 +202,7 @@ class Modularity(unittest.TestCase):
                 text += "    ld a, 1\n    ld (_uart_tx_failed), a\n    scf\n    ret\n"
                 text += "_uart_tx_failed: defb 0\ndisconnects: defb 0\n"
                 if backend == "next":
-                    text += "uart_rx_errors: defb 0\n"
+                    text += "uart_rx_errors: defb 0\nuart_timing_cache: defb 0\n"
                 path = tmp / "specimen.inc"
                 path.write_text(text)
                 includes = [path.as_posix()]

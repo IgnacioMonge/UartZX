@@ -34,7 +34,19 @@ probe_run:
     ld a, 0xB0
     ld i, a
     im 2
+    call uart_init              ; sample video timing once during startup under DI
     ei
+    ld a, e
+    rrca                        ; table byte offset -> timing for the report
+    ld (probe_timing), a
+    ld hl, uart_baud_khz_2000000
+    add hl, de                  ; same timing as the UART, fixed for this boot
+    ld e, (hl)
+    inc hl
+    ld d, (hl)
+    ex de, hl
+    ld de, probe_uart_fast_digits
+    call probe_decimal4
     ld a, 7
     call probe_nextreg_read
     ld (probe_old_cpu), a
@@ -51,17 +63,12 @@ probe_run:
     ld a, 0x0F
     call probe_nextreg_read
     ld (probe_board), a
-    ld a, 0x11
-    call probe_nextreg_read
-    and 7
-    ld (probe_timing), a
     ld a, 1
     call probe_nextreg_read
     ld (probe_core), a
     ld a, 0x0E
     call probe_nextreg_read
     ld (probe_subcore), a
-    call uart_init
     ld hl, probe_scan_tables
     ld b, 5
 probe_scan:
@@ -384,7 +391,6 @@ probe_prompt:
     or a
     ret
 
-; Build a volatile fast rate from the same kHz metadata the library exposes.
 probe_set_rate:
     call uart_flow_disable
     ld a, (probe_rate)
@@ -392,18 +398,6 @@ probe_set_rate:
     ld hl, probe_uart_default
     ld de, uart_baud_115200
     jr z, probe_set_selected
-    ld hl, uart_baud_khz_2000000
-    ld a, (probe_timing)
-    add a, a
-    ld e, a
-    ld d, 0
-    add hl, de
-    ld e, (hl)
-    inc hl
-    ld d, (hl)
-    ex de, hl
-    ld de, probe_uart_fast_digits
-    call probe_decimal4
     ld hl, probe_uart_fast
     ld de, uart_baud_2000000
 probe_set_selected:

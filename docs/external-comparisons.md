@@ -228,7 +228,7 @@ receive implementation remain outside the code verdict.
 | Responsibility | UART.DRV / ESPAT architecture | UartZX |
 |---|---|---|
 | RX scheduling | Installed interrupt service; standalone ESPAT needs regular service calls | Foreground caller polls; no ISR installed |
-| Persistent storage | Software receive buffers; ESPAT also banked command/IPD data | Next core: two state bytes; application owns payload storage |
+| Persistent storage | Software receive buffers; ESPAT also banked command/IPD data | Next core uses three bytes for TX failure, RX errors and video timing. The application owns payload storage. |
 | Protocol | UART.DRV is serial transport; ESPAT parses/manages ESP channels | Raw byte transport only |
 | Environment | NextZXOS driver API; standalone stub still needs mapping/stack/service setup | Shared include syntax and transport ABI across three backends |
 | Loss reporting | Historical ESPAT API has timeout/full/overwrite flags cleared by queries | Hardware errors retained until explicit recovery; caller publishes stream loss |

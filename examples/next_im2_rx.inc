@@ -2,8 +2,8 @@
 ; slot 1 and initialise the ring under DI. Use RX available for short replies.
 ; Include after next_im2_ring.inc. Do not mix with game_frame_loop.inc.
 ;
-; Call game_im2_service under DI at startup and after consuming a batch
-; with uart_ring_read (or uart_ring_pop). Only use while RX is wanted.
+; Call game_im2_service under DI at startup and after each batch, even
+; an empty one. A framing fault alone raises no RX-available interrupt.
 ; The ISR owns the FIFO while armed. It can pause even during the copy,
 ; before uart_ring_read publishes the new tail. Check the mask afterwards.
 ;
@@ -21,8 +21,15 @@ game_im2_service:
     inc b
     in a, (c)
     and UART_IM2_RX_MASK
-    ret nz                      ; already armed, CF=0, leave RX to the ISR
+    jr z, game_im2_rearm
+    ld b, UART_TX / 256         ; sample status only, leave the FIFO to the ISR
+    in a, (c)
+    and UART_ERROR_MASK
+    ret z
+    call uart_latch_rx_error
+    jr game_im2_pause
 
+game_im2_rearm:
     ld a, UART_IM2_RX_AVAIL
     call uart_im2_enable        ; enable edges BEFORE sampling residual data
     ld b, 255

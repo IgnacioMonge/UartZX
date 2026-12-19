@@ -13,7 +13,7 @@
     GLOBAL uart_tx_failed, uart_rx_errors
 
 ; ZX Spectrum Next
-    GLOBAL uart_set_baud, uart_latch_rx_error, uart_write_failed
+    GLOBAL uart_timing_cache, uart_set_baud, uart_set_divisor, uart_latch_rx_error, uart_write_failed
     GLOBAL uart_try_write, uart_tx_idle, uart_flush_budget
     GLOBAL uart_esp_reset, uart_esp_reset_assert, uart_esp_reset_release
     GLOBAL uart_flow_enable, uart_flow_disable
@@ -55,7 +55,7 @@
     GLOBAL _uartzx_tx_idle, _uartzx_flow_enable, _uartzx_flow_disable
     GLOBAL _uartzx_im2_enable, _uartzx_im2_disable, _uartzx_im2_rx_isr
     GLOBAL _uartzx_esp_reset, _uartzx_esp_reset_assert, _uartzx_esp_reset_release
-    GLOBAL _uartzx_set_baud
+    GLOBAL _uartzx_set_baud, _uartzx_set_divisor
     GLOBAL _uartzx_baud_9600, _uartzx_baud_19200, _uartzx_baud_38400
     GLOBAL _uartzx_baud_57600, _uartzx_baud_115200, _uartzx_baud_230400
     GLOBAL _uartzx_baud_460800, _uartzx_baud_576000, _uartzx_baud_921600

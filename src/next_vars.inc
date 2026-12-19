@@ -8,3 +8,6 @@ uart_tx_failed:
 ; Cleared by uart_flush and uart_init.
 uart_rx_errors:
     defb 0
+; Timing tag for uart_set_baud. Zero before first use, refreshed by uart_init.
+uart_timing_cache:
+    defb 0

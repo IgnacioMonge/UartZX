@@ -90,7 +90,10 @@ extern void uartzx_im2_rx_isr(void);
 extern void uartzx_esp_reset_assert(void);
 extern void uartzx_esp_reset_release(void);
 extern void uartzx_esp_reset(void);
+/* After uartzx_init(), the saved timing avoids NextReg access and IRQ masking. */
 extern void uartzx_set_baud(const uint16_t *table) __z88dk_fastcall;
+/* Pass &table[timing] to switch without reading NextRegs or masking IRQs. */
+extern void uartzx_set_divisor(const uint16_t *entry) __z88dk_fastcall;
 
 extern const uint16_t uartzx_baud_9600[8];
 extern const uint16_t uartzx_baud_19200[8];

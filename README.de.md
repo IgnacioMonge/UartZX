@@ -4,10 +4,10 @@
 
 Gemeinsame Z80-Assembler-UART-Treiber für ESP-Wi-Fi-Module und `z88dk`-C-Bindings für ZX Spectrum (divMMC/ZX-Uno, ZX Spectrum Next, AY-3-8912) unter einer portablen API.
 
-| Backend | Hardware & Baudrate | Minimaler Kern | Voll kompatibel | Status-RAM | Hardware-Verifikation |
+| Backend | Hardware & Baudrate | Minimaler Kern | Voll kompatibel | Status-RAM | Bisherige Testergebnisse |
 |---|---|---:|---:|---:|---|
 | **divMMC / ZX-Uno** | `#FC3B`/`#FD3B` (divTIESUS, ZX-Uno), fest `115200` | `77 B` | `156 B` | `1 B` | Realer divTIESUS bei 3,5 MHz · [Dauerduplex](docs/divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12) `9,654 kB/s` je Richtung (`+16,30%`) |
-| **ZX Spectrum Next** | Interne UART `#133B`–`#163B`, `115200`–`2000000` | `209 B` | `354 B` | `2 B` | Realer Next (`Core 3.02.04`, `2 Mbaud`): `44/44`-Suite, `5 min` Duplex, `80,0 KiB/s` Ring, `zxnDMA` RX, `47,06 KiB/s` IM2 |
+| **ZX Spectrum Next** | Interne UART `#133B`–`#163B`, `115200`–`2000000` | `201 B` | `346 B` | `3 B` | Realer Next (`Core 3.02.04`, `2 Mbaud`): `44/44`-Suite, `5 min` Duplex, `80,0 KiB/s` Ring, `zxnDMA` RX, `47,06 KiB/s` IM2 |
 | **AY-3-8912** | Bit-banged Port A, fest `9600` (`48K`/`128K`) | `332 B` | `435 B` | `3 B` | Bit-/Frame-exakte Emulation (`48K`, `128K`, ±2,5 % Drift); Hardware-Test offen |
 
 ---
@@ -16,11 +16,11 @@ Gemeinsame Z80-Assembler-UART-Treiber für ESP-Wi-Fi-Module und `z88dk`-C-Bindin
 
 | Ziel | Einzubindende Dateien | Code + Status | Hinweise |
 |---|---|---|---|
-| **C-Programm (`z88dk`: `sccz80`, `sdcc_iy`, `sdcc_ix`)** | [uartzx.h](bindings/z88dk/uartzx.h) + die Bibliothek aus [uartzx_next.lst](bindings/z88dk/uartzx_next.lst), [uartzx_divmmc.lst](bindings/z88dk/uartzx_divmmc.lst) oder [uartzx_ay.lst](bindings/z88dk/uartzx_ay.lst) | Ab `+88 B` (divMMC), `+234 B` (Next), `+358 B` (AY) | Der Linker nimmt nur, was das Programm aufruft (Werte: `init` + `read` + `write`, `zsdcc`); gesamte UART-Logik bleibt in Z80-ASM; siehe [z88dk C-Bindings](bindings/z88dk/README.md) |
+| **C-Programm (`z88dk`: `sccz80`, `sdcc_iy`, `sdcc_ix`)** | [uartzx.h](bindings/z88dk/uartzx.h) + die Bibliothek aus [uartzx_next.lst](bindings/z88dk/uartzx_next.lst), [uartzx_divmmc.lst](bindings/z88dk/uartzx_divmmc.lst) oder [uartzx_ay.lst](bindings/z88dk/uartzx_ay.lst) | Ab `+88 B` (divMMC), `+227 B` (Next), `+358 B` (AY) | Der Linker nimmt nur, was das Programm aufruft (Werte: `init` + `read` + `write`, `zsdcc`); gesamte UART-Logik bleibt in Z80-ASM; siehe [z88dk C-Bindings](bindings/z88dk/README.md) |
 | **ASM, der sich selbst zuschneidet (`sjasmplus`)** | `src/<backend>_auto.inc` + `src/<backend>_vars.inc` | Kern + referenzierte Module | `IFUSED` assembliert ein optionales Modul nur, wenn das Programm dessen Einsprungpunkt referenziert; dieselben Bytes wie bei Auswahl von Hand |
 | **Portabler ASM über Backends** | `src/<backend>.inc` + `src/send.inc` + `src/<backend>_vars.inc` | `180–459 B` + `1–3 B` | Identische Einsprungpunkte für divMMC, Next, AY |
 | **Next Massentransfer (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_vars.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + `next_read_block_now.inc` + RX per `next_dma_block.inc` oder per `ring256_init.inc` + `ring256_free.inc` + `ring256_used.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `ring256_vars.inc` | `+265 B` (DMA) oder `+292 B` + `3 B` + `256 B` Ring | Über die CPU senden. Die nach DMA verbleibenden Bytes mit `uart_read_block_now` oder den Ringpuffer mit `uart_ring_read` lesen. |
-| **Asynchroner Empfang auf dem Next mit IM2 (`core >= 3.02.00`)** | `next_core.inc` + `next_vars.inc` + `next_read_block_now.inc` + `ring256_init.inc` + `ring256_free.inc` + `ring256_used.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` + `next_im2_rx.inc` | `+294 B` + `3 B` + `256 B` Ring | Die ISR übernimmt RX. Mit `uart_ring_read` blockweise lesen und [unter DI wieder aktivieren](examples/next_im2_rx.inc). |
+| **Asynchroner Empfang auf dem Next mit IM2 (`core >= 3.02.00`)** | `next_core.inc` + `next_vars.inc` + `next_read_block_now.inc` + `ring256_init.inc` + `ring256_free.inc` + `ring256_used.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` + `next_im2_rx.inc` | `+307 B` + `3 B` + `256 B` Ring | Bei aktiviertem RX liest nur die ISR aus dem FIFO. Nach jedem `uart_ring_read`, auch bei leerem Ring, [`game_im2_service` unter DI](examples/next_im2_rx.inc) aufrufen, um Rahmenfehler zu erkennen und RX bei Bedarf wieder zu aktivieren. |
 | **Polling auf Next oder Classic** | `GAME_RING_DRAIN` + `GAME_TRY_WRITE` + `game_frame_loop.inc` | `+29 B` | Ein Aufruf pro Bild reicht nur für vereinzelte Nachrichten. Bei 2 Mbaud RX auch zwischen den Bildern bedienen oder RTS/CTS aushandeln. Siehe [Polling-Beispiel](examples/game_frame_loop.inc). |
 | **Classic mit knappem RAM oder Duplex** | `divmmc_fast_open.inc` + App-Fehlerhandler (`examples/classic_uart.inc`), plus `divmmc_try_write_fast.inc` für Duplex | `88 B` + `1 B` (`+25 B` Duplex) | [Standard](examples/divmmc_duplex.inc) (`63 B`). [Schneller Dauerduplexbetrieb](examples/divmmc_duplex_shared.inc) (`157 B`). |
 | **AY ohne Musik-/Rauschstörung** | `ay_init_keep_mixer.inc` vor `ay_core.inc` | `+43 B` | Bewahrt PSG-Mixer-Bits außerhalb von Port A |
@@ -134,7 +134,7 @@ Für **divMMC / ZX-Uno**:
     include "UartZX/src/divmmc_vars.inc"
 ```
 
-Für **ZX Spectrum Next** (enthält die zwingende `115200`-Tabelle und `uart_set_baud`):
+Auf dem **ZX Spectrum Next** speichert `uart_init` den Videomodus. [`uart_set_baud`](docs/integration.md#next-tx-completion-and-effective-fast-rates) verwendet ihn erneut, ohne Interrupts zu sperren. Beide Kerne enthalten die `115200`-Tabelle und `uart_set_divisor` für einen bereits ausgewählten Tabelleneintrag.
 
 ```asm
     include "UartZX/src/next_core.inc"
@@ -203,10 +203,10 @@ Jedes optionale Modul kostet die aufgeführten Code-Bytes und **0 B** zusätzlic
 
 | Gesamtkonfiguration (Code + Status) | divMMC | Next | AY |
 |---|---:|---:|---:|
-| Minimaler kompatibler Kern | `77 + 1 B` | `209 + 2 B` | `332 + 3 B` |
-| Next-Kern ohne blockierendes Schreiben (`next_core_try.inc` + `next_try_write.inc`) | — | `183 + 2 B` | — |
-| Voll kompatibel (`<backend>.inc`) | `156 + 1 B` | `354 + 2 B` | `435 + 3 B` |
-| Voll + `send.inc` + alle optionalen Module/Tabellen | `205 + 1 B` | `785 + 2 B` (Polling-Kern) | `585 + 3 B` |
+| Minimaler kompatibler Kern | `77 + 1 B` | `201 + 3 B` | `332 + 3 B` |
+| Next-Kern ohne blockierendes Schreiben (`next_core_try.inc` + `next_try_write.inc`) | — | `175 + 3 B` | — |
+| Voll kompatibel (`<backend>.inc`) | `156 + 1 B` | `346 + 3 B` | `435 + 3 B` |
+| Voll + `send.inc` + alle optionalen Module/Tabellen | `205 + 1 B` | `777 + 3 B` (Polling-Kern) | `585 + 3 B` |
 
 ### Verträge und Hardware-Grenzen
 
@@ -254,7 +254,7 @@ Hardware-Berichte und Messsonden:
 | `examples/` | [classic_uart.inc](examples/classic_uart.inc), [divmmc_duplex.inc](examples/divmmc_duplex.inc), [divmmc_duplex_shared.inc](examples/divmmc_duplex_shared.inc), [next_flow_uart.inc](examples/next_flow_uart.inc), [next_im2_rx.inc](examples/next_im2_rx.inc), [game_frame_loop.inc](examples/game_frame_loop.inc), [receive_once.inc](examples/receive_once.inc), Sonden-Quellen |
 | `docs/` | [design.md](docs/design.md), [integration.md](docs/integration.md), [dependency-integration.md](docs/dependency-integration.md), [baseline-review.md](docs/baseline-review.md), [sources.md](docs/sources.md), [external-comparisons.md](docs/external-comparisons.md), Hardware-Berichte |
 | `tools/` | `compare_ports.py` (Port-/T-State-Regressionsprüfung), `next_probe.py` (NEX-Telemetrie) |
-| `tests/` | Assembler-Parität, exakte HDL-Emulation, C-Bindings, Modularität und README-Tests (`194` Tests) |
+| `tests/` | Assembler-Parität, HDL-basierte UART-Modelle, Interrupt-Timing, C-Bindings, Modularität und README-Tests |
 | [CHANGELOG.md](CHANGELOG.md) | Versions- und Hardware-Historie |
 
 UartZX vereint die UART-Treiber aus [NetManZX](https://github.com/IgnacioMonge/NetManZX) (abgeleitet von Alex Nihirashs [netman-zx](https://github.com/nihirash/netman-zx)), [BridgeZX](https://github.com/IgnacioMonge/BridgeZX), [SpecTalkZX](https://github.com/IgnacioMonge/spectalkzx), [BitStream](https://github.com/IgnacioMonge/BitStream) und NetChessZX, abgeglichen gegen die veröffentlichten HDLs von [ZX-Uno](https://github.com/mcleod-ideafix/zxuno_spectrum_core), [divTIESUS](https://github.com/anarsoul/divtiesus_maple) und [ZX Spectrum Next](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA).

@@ -31,7 +31,7 @@ A program that calls only `uartzx_init`, `uartzx_write` and `uartzx_read`
 | Backend | Library | Whole object | Saved |
 |---|---:|---:|---:|
 | divMMC / ZX-Uno | `+88 B` | `+564 B` | `476 B` |
-| ZX Spectrum Next | `+234 B` | `+1473 B` | `1239 B` |
+| ZX Spectrum Next | `+227 B` | `+1466 B` | `1239 B` |
 | AY-3-8912 | `+358 B` | `+929 B` | `571 B` |
 
 The library is plain `z80` code and also serves assembly programs built with
@@ -80,10 +80,14 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
   `uartzx_baud_38400`, `uartzx_baud_57600`, `uartzx_baud_115200`,
   `uartzx_baud_230400`, `uartzx_baud_460800`, `uartzx_baud_576000`,
   `uartzx_baud_921600`, `uartzx_baud_1152000`, or `uartzx_baud_2000000` to
-  `uartzx_set_baud()`. From the library, only the tables the program names
-  are linked. Use `uartzx_baud_khz_1152000` /
-  `uartzx_baud_khz_2000000` indexed by `NextReg 0x11 & 7` when configuring
-  the ESP's `AT+UART_CUR` rate.
+  `uartzx_set_baud()`. After `uartzx_init()`, this call uses the saved video
+  timing without masking interrupts or accessing NextRegs. The library
+  provides the extra byte of state and links only the tables named by the
+  program. If you already have the timing index (`NextReg 0x11 & 7`), you
+  can pass a single entry to `uartzx_set_divisor(&uartzx_baud_2000000[timing])`.
+  Use that index with `uartzx_baud_khz_1152000` or `uartzx_baud_khz_2000000`
+  for the ESP's `AT+UART_CUR` rate. Keep the table mapped and the UART
+  under exclusive control. See [rate changes](../../docs/integration.md#next-tx-completion-and-effective-fast-rates).
 - **256-byte RX ring (`uartzx_ring_*`):** pass a 256-byte-aligned buffer
   (`((uint16_t)buf & 0xFFu) == 0`, capacity 255 bytes). Portable C alignment:
   `static uint8_t raw[512]; uint8_t *ring = (uint8_t *)(((uint16_t)raw + 255u) & 0xFF00u);`.
@@ -102,7 +106,10 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
   the 256-byte ring (`uartzx_ring_init()` must run first; caller sets up
   `NextReg 0xC0` and installs `uartzx_im2_rx_isr` at vector slot 1).
   With RX armed, only the ISR drains the FIFO. Consume via `uartzx_ring_read()`
-  or `uartzx_ring_pop()`. Check for a masked source after consuming a batch.
+  or `uartzx_ring_pop()`. Check for a masked source after each batch.
+  Even with an empty ring, periodically call `uartzx_ready()` under DI,
+  then inspect `uartzx_rx_errors()`. A framing error alone produces no
+  RX-available interrupt. Leave pending bytes to the ISR.
   Serialize TX status reads with the ISR using short `uartzx_try_write()`
   attempts, as both paths may update the RX error latch.
   `uartzx_im2_rx_isr` executes Early-RETI (`di; call uart_im2_early_reti`

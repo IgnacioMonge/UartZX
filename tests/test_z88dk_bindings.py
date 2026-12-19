@@ -157,6 +157,14 @@ uint16_t test_next_init_and_tx(void) {
     return 0u;
 }
 
+void test_next_set_baud(void) {
+    uartzx_set_baud(uartzx_baud_9600);
+}
+
+void test_next_set_divisor(void) {
+    uartzx_set_divisor(&uartzx_baud_115200[7]);
+}
+
 uint16_t test_next_rx(void) {
     uint16_t got;
 
@@ -347,6 +355,14 @@ class Z88dkBindings(unittest.TestCase):
                 )
                 self.assertEqual(uart.frame, [0x98, 0x18, 0x38, 0x18])
                 self.assertEqual(uart.errors, [])
+
+                uart.nextreg = 7
+                d.io = 0
+                d.call("_test_next_set_baud")
+                self.assertEqual((uart.divisors[0], d.io, uart.nextreg), (2813, 3, 7))
+                d.io = 0
+                d.call("_test_next_set_divisor")
+                self.assertEqual((uart.divisors[0], d.io), (234, 3))
 
                 uart.feed([None, 0x7A])
                 d.call("_test_next_errors_and_recovery")

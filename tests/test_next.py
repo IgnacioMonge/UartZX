@@ -29,13 +29,14 @@ CLOCKS = (28000000, 28571429, 29464286, 30000000, 31000000, 32000000, 33000000, 
 BYTE = 304  # T-states per byte: 115200 baud at 3.5 MHz
 BUFFER = 0xC000
 OVERFLOW, FRAMING = 0x04, 0x40
+# IM1 toggles the selector between timing (0x11) and CPU speed (0x07).
+NEXTREG_IRQ = bytes.fromhex("F5 C5 01 3B 24 ED 78 EE 16 ED 79 C1 F1 FB C9")
 
 
 class NextUart:
     def __init__(self):
         self.timing = 0
         self.nextreg = 0
-        self.steal = 0  # times an "interrupt handler" moves the NextReg selection
         self.reset = []  # (clock, value) written to NextReg 0x02
         self.select = []
         self.frame = []
@@ -139,9 +140,6 @@ class NextUart:
                 self.overflow = self.framing = False
         elif port == 0x243B:
             self.nextreg = value
-            if self.steal:
-                self.steal -= 1
-                self.nextreg = 0x07
         elif port == 0x253B and self.nextreg == 0x02:
             self.reset.append((self.clock(), value))
 
@@ -338,7 +336,9 @@ class Next(unittest.TestCase):
             self.uart.feed(b"stale")
             d.m.memory[d.symbols["uart_tx_failed"]] = 1
             d.m.memory[d.symbols["uart_rx_errors"]] = OVERFLOW
-            d.call("uart_init")
+            iff = bool(timing & 1)
+            took = d.call("uart_init", iff1=iff, iff2=iff)
+            self.assertEqual((took, d.m.de, d.m.iff1, d.m.iff2), (364 if iff else 360, 2 * timing, iff, iff))
             self.assertEqual(self.uart.select, [0x30, 0x30])
             self.assertEqual(self.uart.frame, [0x98, 0x18])
             self.assertEqual(self.uart.divisors, [self.table(115200)[timing], 0x12345])
@@ -348,50 +348,105 @@ class Next(unittest.TestCase):
 
     def test_set_baud(self):
         d = self.d
-        # Also verify uart_set_baud selects ESP and clears upper prescaler bits.
-        for baud in BAUDS:
-            for timing in (0, 4, 7):
+        for timing in range(8):
+            self.uart.timing = timing
+            d.call("uart_init")  # re-init must replace the previous timing, including mode 0
+            self.uart.nextreg = 7
+            d.m.memory[d.symbols["uart_tx_failed"]] = 2
+            d.m.memory[d.symbols["uart_rx_errors"]] = FRAMING
+            for baud in (115200,) + BAUDS:
                 self.uart.selected = 1
                 self.uart.divisors = [0x1FFFF, 0x12345]
-                self.uart.timing = timing
-                d.call("uart_set_baud", hl=d.symbols[f"uart_baud_{baud}"])
+                d.io = 0
+                took = d.call("uart_set_baud", hl=d.symbols[f"uart_baud_{baud}"])
+                self.assertEqual((took, d.io, self.uart.nextreg, d.m.de), (163, 3, 7, 2 * timing))
                 self.assertEqual(self.uart.selected, 0)
                 self.assertEqual(self.uart.divisors, [self.table(baud)[timing], 0x12345])
+                self.assertEqual((d.byte("uart_tx_failed"), self.errors()), (2, FRAMING))
 
-    def test_set_baud_survives_a_handler_using_nextregs(self):
+    def test_set_baud_before_init_samples_once_without_resetting_the_uart(self):
         d = self.d
-        self.uart.timing = 7
-        self.uart.steal = 3
-        d.call("uart_set_baud", hl=d.symbols["uart_baud_115200"])
-        self.assertEqual(self.uart.divisors[0], 234)
-        Driver(PARTS, NoUart()).call("uart_init")  # bounded without NextRegs
+        self.uart.timing = 0xFF  # mask reserved bits, HDMI
+        self.uart.feed(b"Q")
+        for ticks, accesses in ((285, 5), (163, 3)):
+            d.io = 0
+            took = d.call("uart_set_baud", hl=d.symbols["uart_baud_115200"], iff1=False, iff2=False)
+            self.assertEqual((took, d.io, d.m.de, self.uart.divisors[0]), (ticks, accesses, 14, 234))
+            self.assertFalse(d.m.iff1 or d.m.iff2)
+        self.assertEqual(self.uart.frame, [])
+        d.call("uart_read")
+        self.assertEqual((d.carry, d.m.a), (True, ord("Q")))
 
-    def test_set_baud_when_interrupts_exhaust_the_retries(self):
+    def test_set_divisor_uses_one_word_without_nextregs(self):
         d = self.d
-        self.uart.timing = 7  # HDMI: divisor 234
-        # IM1: PUSH AF/BC, select NextReg 7, POP BC/AF, EI, RET.
-        d.m.set_memory_block(
-            0x0038, bytes.fromhex("F5 C5 01 3B 24 3E 07 ED 79 C1 F1 FB C9")
-        )
-        d.FRAME = 179
-        # Both phases exhaust the retries. Phase 44 also hits an unprotected final read.
-        for phase in (26, 44):
-            with self.subTest(phase=phase):
-                d.elapsed = d.FRAME - phase
-                d.frames = 0
-                d.m.iff1 = d.m.iff2 = True
-                d.call("uart_set_baud", hl=d.symbols["uart_baud_115200"])
-                self.assertGreaterEqual(d.frames, 256)
-                self.assertEqual(self.uart.divisors[0], self.table(115200)[7])
-                self.assertTrue(d.m.iff1 and d.m.iff2)
+        self.uart.nextreg = 7
+        for baud in (115200,) + BAUDS:
+            for timing, divisor in enumerate(self.table(baud)):
+                self.uart.selected = 1
+                self.uart.divisors = [0x1FFFF, 0x12345]
+                iff = bool(timing & 1)
+                d.io = d.elapsed = 0
+                hl = d.symbols[f"uart_baud_{baud}"] + 2 * timing
+                took = d.call("uart_set_divisor", hl=hl, bc=0xFFFF, de=0xABCD, iff1=iff, iff2=iff)
+                self.assertEqual((took, d.io, self.uart.nextreg, self.uart.selected), (110, 3, 7, 0))
+                self.assertEqual(self.uart.divisors, [divisor, 0x12345])
+                self.assertEqual((d.m.iff1, d.m.iff2, d.m.de), (iff, iff, 0xABCD))
 
-    def test_set_baud_last_read_preserves_disabled_interrupts(self):
+    def test_baud_changes_accept_an_irq_at_every_phase(self):
+        for d in (self.d, Driver(TRY_PARTS, NextUart())):
+            d.device.timing = 7
+            d.call("uart_init")
+            d.m.set_memory_block(0x0038, NEXTREG_IRQ)
+            # CALL + RET exposes the boundary after the driver's own RET.
+            d.symbols["caller"] = BUFFER
+            d.FRAME = 512
+            for name, ticks, offset in (("uart_set_baud", 163, 0), ("uart_set_divisor", 110, 14)):
+                entry = d.symbols[name]
+                d.m.set_memory_block(BUFFER, bytes((0xCD, entry & 255, entry >> 8, 0xC9)))
+                for phase in range(1, ticks + 1):
+                    d.elapsed = d.FRAME - 17 - phase
+                    d.io = 0
+                    d.device.nextreg = 0x11
+                    d.device.divisors[0] = 0
+                    took = d.call("caller", hl=d.symbols["uart_baud_115200"] + offset, iff1=True, iff2=True)
+                    self.assertEqual((took, d.io, d.device.nextreg), (17 + ticks + 110 + 10, 5, 7), (name, phase))
+                    self.assertEqual(d.device.divisors[0], 234, phase)
+                    self.assertTrue(d.m.iff1 and d.m.iff2)
+
+    def test_set_baud_splits_all_14_bit_encodings_across_a_page(self):
+        d = self.d
+        self.uart.timing = 0
+        for divisor in range(1 << 14):
+            d.m.memory[BUFFER - 1:BUFFER + 1] = divisor.to_bytes(2, "little")
+            self.uart.divisors[0] = 0x1FFFF
+            d.call("uart_set_baud", hl=BUFFER - 1)
+            self.assertEqual(self.uart.divisors[0], divisor)
+
+    def test_set_baud_survives_two_interrupts_switching_nextregs(self):
+        # Two IRQs can restore 0x11 after the wrong data was read, fooling readback.
+        for d in (self.d, Driver(TRY_PARTS, NextUart())):
+            d.device.timing = 7
+            d.m.set_memory_block(0x0038, NEXTREG_IRQ)
+            d.FRAME = 122  # 110 T for interrupt entry and handler, 12 T between
+            for first, accesses in (("uart_init", 8), ("uart_set_baud", 5)):
+                for phase in range(1, d.FRAME + 1):
+                    d.m.memory[d.symbols["uart_timing_cache"]] = 0
+                    d.elapsed = d.FRAME - phase
+                    for name, count in ((first, accesses), ("uart_set_baud", 3)):
+                        d.io = 0
+                        d.device.divisors[0] = 0
+                        d.call(name, hl=d.symbols["uart_baud_115200"], de=0xFFFF, iff1=True, iff2=True)
+                        self.assertGreaterEqual(d.io, count + 4, phase)  # two or more IRQs
+                        self.assertEqual((d.device.divisors[0], d.m.de), (234, 14), phase)
+                        self.assertTrue(d.m.iff1 and d.m.iff2)
+
+    def test_set_baud_preserves_disabled_interrupts(self):
         self.uart.timing = 7
-        self.uart.steal = 256  # force all readbacks to disagree even with IFF clear
         self.d.m.iff1 = self.d.m.iff2 = False
         self.d.call("uart_set_baud", hl=self.d.symbols["uart_baud_9600"])
         self.assertEqual(self.uart.divisors[0], self.table(9600)[7])
         self.assertEqual((self.d.m.iff1, self.d.m.iff2), (False, False))
+        Driver(PARTS, NoUart()).call("uart_init")  # bounded without NextRegs
 
     def test_read(self):
         d = self.d

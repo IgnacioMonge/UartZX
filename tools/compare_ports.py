@@ -58,7 +58,8 @@ SPEC = {
         "uart_write_block": ("hl", "bc", "de"),
     },
     "next": {
-        "uart_init": (), "uart_set_baud": (), "uart_read": ("A?", "de", "hl"),
+        "uart_init": ("de",), "uart_set_baud": ("de",), "uart_set_divisor": ("de",),
+        "uart_read": ("A?", "de", "hl"),
         "uart_read_raw": ("A?", "de", "hl"), "uart_ready": ("de", "hl"), "uart_write": ALL,
         "uart_flush": ("hl",), "uart_flush_budget": ("hl",), "uart_read_block": ("hl", "d"),
         "uart_read_block_now": ("hl", "d", "e"),
@@ -294,7 +295,7 @@ def with_bit_delay(src, tmp, tag, delay):
 def run(d, device, backend, routine, seed, regs, state, memory):
     m = d.m
     device.begin(seed)
-    for name, value in zip(STATE[backend], state):
+    for name, value in state.items():
         if value is not None:
             m.memory[d.symbols[name]] = value
     m.memory[BUFFER:BUFFER + len(memory)] = memory
@@ -303,7 +304,7 @@ def run(d, device, backend, routine, seed, regs, state, memory):
     m.alt_af = m.alt_bc = m.alt_de = m.alt_hl = 0x5A5A
     took = d.call(routine, **regs)
     result = {"cf": d.carry, "iff": bool(m.iff1), "sp": m.sp, "ix,iy": (m.ix, m.iy),
-              "state": [m.memory[d.symbols[name]] for name in STATE[backend]],
+              "state": [m.memory[d.symbols[name]] for name in state],
               "buffer": bytes(m.memory[BUFFER:BUFFER + 600])}
     for name in SPEC[backend][routine]:
         if name == "A?":
@@ -335,6 +336,7 @@ def compare(base, backend, cases, seed, delay):
             drivers.append((Quiet(parts, device), device))
     routines = [r for r in SPEC[backend] if all(r in d.symbols for d, _ in drivers)]
     missing = [r for r in SPEC[backend] if r not in routines]
+    timing_cache = all("uart_timing_cache" in d.symbols for d, _ in drivers)
     weights = [WEIGHT.get(r, 1) for r in routines]
     took_delta, depth_delta, peak, bad = {}, {}, Counter(), 0
     for case in range(cases):
@@ -350,15 +352,17 @@ def compare(base, backend, cases, seed, delay):
             regs["hl"] = BUFFER
             regs["bc"] = length = rng.choice([0, 1, 2, 5, 40, 300])
             memory = memory[:length] + b"\0" + memory[length + 1:]
-        if routine == "uart_set_baud":  # a table of 14-bit divisors, as the port takes
+        if routine in ("uart_set_baud", "uart_set_divisor"):  # 14-bit divisors
             regs["hl"] = BUFFER
             memory = bytes(byte & 0x3F if i & 1 else byte for i, byte in enumerate(memory))
         if routine == "uart_flush_budget":
             regs["de"] = rng.choice([0, 1, 2, 100, 2047, 2048, 2049, 4096, 9000, 65535])
-        state = [rng.choice([None, 0, 0, 0, 0, 1, 1, 2, 0x40, 0x44, 0x80, rng.getrandbits(8)])
-                 for _ in STATE[backend]]
+        state = {name: rng.choice([None, 0, 0, 0, 0, 1, 1, 2, 0x40, 0x44, 0x80, rng.getrandbits(8)])
+                 for name in STATE[backend]}
         if timed:  # uart_second_avail only ever holds 0 or 1
-            state[0] = rng.choice([None, 0, 0, 1])
+            state["uart_second_avail"] = rng.choice([None, 0, 0, 1])
+        if timing_cache:  # older Next revisions lack this byte
+            state["uart_timing_cache"] = rng.choice([None, 0, 0xF8 | rng.getrandbits(3)])
         (r0, t0, k0, s0), (r1, t1, k1, s1) = [
             run(d, device, backend, routine, device_seed, dict(regs), state, memory)
             for d, device in drivers]

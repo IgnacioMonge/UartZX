@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from harness import ORG, ROOT, STACK, Driver, assemble, sjasmplus, source, z80asm
+from test_modularity import CORE, STATE
 from test_next import BUFFER, FRAMING, NextUart
 
 BSS = 0xD000
@@ -146,12 +147,12 @@ class NextPhase3(unittest.TestCase):
     def test_assembly_parity_sizes_and_separate_object_link(self):
         cases = (
             ("next_dma_block", ("next_core.inc", "next_dma_block.inc"), ("next_vars.inc",),
-             ("uart_init", "uart_dma_read_block"), 209 + 105),
+             ("uart_init", "uart_dma_read_block"), CORE["next"] + 105),
             ("next_im2_ring", ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
                                "next_ring256_fast.inc", "next_im2_ring.inc"),
              ("next_vars.inc", "ring256_vars.inc"),
              ("uart_init", "uart_ring_init", "uart_im2_enable", "uart_im2_disable", "uart_im2_rx_isr"),
-             209 + 30 + 134 + 72 + 91),
+             CORE["next"] + 30 + 134 + 72 + 91),
         )
         for name, code_parts, var_parts, pubs, expected_code in cases:
             with self.subTest(leaf=name), tempfile.TemporaryDirectory() as tmp:
@@ -160,7 +161,7 @@ class NextPhase3(unittest.TestCase):
                 sj = sjasmplus(tmp, "sj", includes)
                 z80 = z80asm(tmp, "z80", includes)
                 self.assertEqual(sj, z80)
-                var_size = 2 if var_parts == ("next_vars.inc",) else 5
+                var_size = STATE["next"] + (3 if "ring256_vars.inc" in var_parts else 0)
                 self.assertEqual(len(sj), expected_code + var_size)
                 (tmp / "caller.asm").write_text(
                     f"SECTION code_user\nORG {ORG}\n"
@@ -337,7 +338,7 @@ class NextPhase3(unittest.TestCase):
         self.assertEqual(uart.errors, [])
 
     def test_game_im2_consumer_rearms_only_when_masked(self):
-        parts = ("next_core.inc", "next_read_block_now.inc", "ring256_init.inc",
+        parts = ("next_core.inc", "next_flush.inc", "next_read_block_now.inc", "ring256_init.inc",
                  "ring256_free.inc", "ring256_used.inc", "ring256_read.inc",
                  "next_ring256_fast.inc", "next_im2_ring.inc", ROOT / "examples/next_im2_rx.inc",
                  "next_vars.inc", "ring256_vars.inc")
@@ -367,6 +368,14 @@ class NextPhase3(unittest.TestCase):
             service(pos < 256)  # first two refills leave the ring full
         self.assertEqual(bytes(d.m.memory[BUFFER:BUFFER + 512]), data)
         self.assertEqual((len(uart.fifo), d.byte("uart_rx_errors")), (0, 0))
+
+        # A bad stop bit alone cannot raise an RX-available interrupt.
+        uart.feed([None])
+        service(True)
+        self.assertEqual((d.byte("uart_rx_errors"), len(uart.fifo)), (FRAMING, 0))
+        d.call("uart_flush")
+        self.assertFalse(d.carry)
+        service(False)
 
         d.call("uart_im2_disable")
         uart.feed([None, 0x42])

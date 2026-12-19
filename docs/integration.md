@@ -157,10 +157,12 @@ reentrant: an interrupt handler must not operate the same UART/AY registers
 or change required banks. On ZX-Uno, an ISR using another peripheral through
 `0xFC3B` must restore the interrupted register selection before returning.
 The UART may resume a poll or data access at `0xFD3B` immediately.
-Next init selects ESP, resets the FIFOs, selects 8N1 and programs 115200.
-`uart_set_baud` reselects ESP and clears divisor bits 16..14 before writing
-the lower 14 bits through `0x143B`; keep ESP selected across both divisor
-writes.
+Next `uart_init` selects ESP, resets the FIFOs, selects 8N1, refreshes the
+video timing from NextReg `0x11` and programs 115200. Subsequent
+`uart_set_baud` calls use that timing without touching NextRegs or masking
+interrupts. Both baud setters reselect ESP and clear divisor bits 16..14
+before writing the lower 14 bits through `0x143B`. Keep ESP selected across
+both writes.
 
 ### Importing only what is called
 
@@ -323,6 +325,13 @@ pairs gained 16.30% throughput per direction. The fast version costs 94 B
 more code, uses the same failure latch and needs at most six bytes of
 internal stack, excluding the caller's return address and interrupts.
 
+The current retry loop adds 5 T per continuing busy retry. With RX already
+pending, its last TX sample moves from 2447 to 2497 T after entry. This covers
+the 2431 T nominal byte time at 28 MHz and a stress case of 2496 T
+(312 T scaled by eight). The steady 361 T path and 16-sample limit are
+unchanged. The turbo results are emulated. The physical figures above
+predate the retry adjustment.
+
 Choose the compact loop when code space is tight. Sparse RX can make the
 extra polls expensive. For one-way traffic use the corresponding block
 routine. A protocol that alternates requests and replies may have little
@@ -348,9 +357,11 @@ _ay_uart_send:
 
 Alias `uart_tx_failed` to `_uart_tx_failed`, omit its allocation from
 `next_vars.inc`, and allocate `uart_rx_errors` separately unless its ownership
-has been proved compatible. `tests/spectalk_adapter.inc` retains this adapter
-and the ten-frame/512-read initialization specimen; the tests still cover its
-1/2 refusal and one-shot effects. All send paths must pass through the
+has been proved compatible. When providing your own state in place of
+`next_vars.inc`, also allocate `uart_timing_cache: defb 0` in writable RAM.
+`tests/spectalk_adapter.inc` retains this adapter and the ten-frame/512-read
+initialization specimen. The tests still cover its 1/2 refusal and one-shot
+effects. All send paths must pass through the
 application boundary. If separate latches are used, transfer failures/effects
 on every path and retain fail-stop until deliberate recovery. Do not retry a
 partly sent command. Next RX obligations follow below.
@@ -519,7 +530,7 @@ bytes and no state. Publish RX faults even when TX succeeds or is busy.
 If `uart_try_write` is the only single-byte transmitter, select
 `next_core_try.inc` instead of `next_core.inc`. It is the same code without
 the blocking `uart_write`: only the send and failure exits that
-`uart_try_write` shares remain. The core takes 151 B instead of 209 B, 183 B
+`uart_try_write` shares remain. The core takes 143 B instead of 201 B, 175 B
 with `next_try_write.inc`, and a test holds the shared bytes alike.
 `next_write_block.inc` and `send.inc` call `uart_write` and need
 `next_core.inc`; `next_auto.inc` always includes `next_core.inc`.
@@ -548,10 +559,13 @@ as described in [the ISR header](../src/next_im2_ring.inc). Reserve 24 B of
 stack for the ISR including the interrupted PC. Under DI initialise the
 ring, then call `game_im2_service` to arm RX available. In normal operation
 only the ISR drains RX. Consume data with `uart_ring_read` in the main loop
-and save its result. Under DI call `game_im2_service` after each batch, then
-restore interrupts. This checks whether the ISR paused while the consumer
-was copying. It enables the source before draining residual bytes when
-re-arming. The example changes NextReg selection.
+and save its result. Under DI call `game_im2_service` after each batch,
+including empty reads, then restore interrupts. The [UART receiver](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/blob/b047011d82bf3086f2b7db76451c6254506f5fe8/cores/zxnext/src/serial/uart_rx.vhd)
+discards a frame with a bad stop bit, so that fault alone cannot trigger
+RX available. While armed the service samples status once, latches errors
+and leaves all data in the FIFO. If the ISR paused during a copy, the
+service enables the source before draining residual bytes on re-arm.
+The example changes NextReg selection.
 
 Carry set means RX is paused. If `uart_rx_errors` is clear, free space and
 retry. On an error, keep RX masked, discard invalid protocol state, recover
@@ -568,7 +582,32 @@ destroys A/BC and preserves DE/HL/IFF. Cost: 20 code bytes, no state. It does
 not clear `uart_tx_failed` or consume RX. Only use it on cores supporting
 that status bit; NextSync guards its wait at core 3.01.10. The caller bounds
 the wait, services RX and ensures no writer queues more data before changing
-baud or resetting. There is no implicit TX wait inside `uart_set_baud`.
+baud or resetting. Neither baud setter waits for TX.
+
+Call `uart_init` at startup before enabling interrupts. It saves the video
+timing in `next_vars.inc` and refreshes it on every initialization.
+[NextReg 0x11](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/blob/b047011d82bf3086f2b7db76451c6254506f5fe8/cores/zxnext/nextreg.txt)
+is writable only in configuration mode. The usual table call then takes
+163 T, makes three UART writes and leaves interrupts and NextRegs alone.
+
+```asm
+    ; After switching the ESP
+    ld hl, uart_baud_2000000
+    call uart_set_baud
+```
+
+With zeroed state, a first `uart_set_baud` before `uart_init` samples and
+saves the timing without resetting the FIFOs or clearing failure latches.
+Only this first use and `uart_init` protect a NextReg select/read pair.
+If interrupts are enabled on entry, the 46 T from DI through IN can hide
+a short IRQ pulse. Both restore the incoming interrupt state. An NMI must
+preserve NextReg selection during the sample.
+
+Both `uart_init` and `uart_set_baud` return the table offset in DE
+(`2 * timing`). If HL already points to one little-endian 14-bit divisor,
+`uart_set_divisor` writes it in 110 T and preserves DE, without accessing
+NextRegs or masking interrupts. Keep the table mapped and give the driver
+exclusive UART access across both divisor writes.
 
 For the two fast divisor tables, optional `next_baud_khz.inc` supplies
 `uart_baud_khz_1152000` and `uart_baud_khz_2000000`: eight 16-bit values each,
@@ -657,8 +696,8 @@ the diagnostic NEX supplies a hardware-validation caller. See the
 [`examples/next_flow_uart.inc`](../examples/next_flow_uart.inc) supplies that
 selection as one include: core, immediate TX, budgeted recovery, wire-idle query,
 flow controls, effective-rate metadata and the 2000000 divisor table. It emits
-392 code/read-only bytes; allocate `next_vars.inc` separately in writable RAM
-(two bytes). The example adds no entry points or state of its own. Its regression
+384 code/read-only bytes. Allocate `next_vars.inc` separately in writable RAM
+(three bytes). The example adds no entry points or state of its own. Its regression
 assembles identical bytes with sjasmplus/z88dk and links code and state in
 separate objects. Flow remains opt-in after board/ESP negotiation.
 
@@ -721,10 +760,12 @@ under stalled TX is covered by the linear-buffer model; a real consumer,
 especially a full ring, still needs its own regression/hardware evidence.
 The [complete Next battery](next-batch.md#completed-repaired-battery-2026-11-17)
 passed 44 cases, including actual CPU selections at both UART rates, 50/60 Hz,
-the injected recovery checks and two hours of symmetric endurance. No physical
-AY/divMMC, bus-reset or competing interrupt-load check, or other VGA/HDMI
-clock-timing sweep, is claimed. The hardware runs predate the 2026-11-22 size
-pass and were not repeated. Of the routines the probe uses, that pass changed
+the injected recovery checks and two hours of symmetric endurance.
+The timing cache, interrupt sweeps and IM2 framing-error recovery have
+only been tested in emulation. The Next battery did not cover bus resets
+or a VGA/HDMI clock sweep. For the separate divTIESUS results see the
+[duplex comparison](divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12).
+The Next hardware runs predate the 2026-11-22 size pass. Of the routines the probe uses, that pass changed
 the code of `uart_init`/`uart_set_baud` (divisor write), `uart_read` and
 `uart_read_raw` (the error exit), `uart_flush_budget`, `uart_try_write` and the
 flow controls. Model comparisons between `c608493` and `79a94b1` found the same

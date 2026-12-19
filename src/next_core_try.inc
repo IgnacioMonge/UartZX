@@ -52,51 +52,45 @@ uart_init:
     out (c), e
     ld hl, uart_baud_115200
 
-uart_set_baud:
+uart_sample_timing:
     ld bc, NEXTREG_SELECT
-    ld d, 0                     ; 256 tries, so a machine without NextRegs returns
-uart_set_baud_timing:
-    ld a, NEXTREG_VIDEO_TIMING
-    out (c), a
-    inc b                       ; NEXTREG_DATA
-    in e, (c)
-    dec b
-    in a, (c)                   ; a handler may have selected another register
-    cp NEXTREG_VIDEO_TIMING
-    jr z, uart_set_baud_index
-    dec d
-    jr nz, uart_set_baud_timing
-    ; All 256 selections were displaced. Protect one final select/read pair.
+    ld de, NEXTREG_VIDEO_TIMING + (NEXTREG_DATA & 0xFF00)
     ld a, i                     ; P/V = IFF2
     di
-    push af
-    ld a, NEXTREG_VIDEO_TIMING
-    out (c), a
-    inc b
-    in e, (c)
-    pop af
-    jp po, uart_set_baud_index
-    ei
-uart_set_baud_index:
-    ld a, e
-    and 7                       ; timings 0..6 VGA, 7 HDMI
+    out (c), e
+    ld b, d                     ; switch to NEXTREG_DATA without changing P/V
+    jp po, uart_set_baud_timing
+    ei                          ; IRQs resume only after the IN
+uart_set_baud_timing:
+    in a, (c)
+    or 0xF8                     ; tag modes 0..7 as F8..FF, keep zero for cold BSS
+    ld (uart_timing_cache), a
+    jr uart_baud_index
+
+uart_set_baud:
+    ld a, (uart_timing_cache)
+uart_baud_index:
+    sub 0xF8
+    jr c, uart_sample_timing    ; support a first call before uart_init
     add a, a
     ld e, a
     ld d, 0
     add hl, de
+
+uart_set_divisor:
+    ld bc, UART_SELECT
+    ld a, UART_SELECT_ESP
+    out (c), a                  ; select ESP and clear divisor bits 16..14
+    dec b                       ; UART_RX
     ld a, (hl)
     inc hl
-    ld h, (hl)
-    ld l, a                     ; HL = divisor
-    ld b, UART_SELECT / 256     ; C is already the low byte of every port here
-    ld d, UART_SELECT_ESP
-    out (c), d                  ; select ESP and clear divisor bits 16..14
-    dec b                       ; UART_RX
-    and 0x7F
-    out (c), a                  ; bits 6..0
-    add hl, hl
-    set 7, h
-    out (c), h                  ; bits 13..7
+    rlca
+    srl a                       ; A = bits 6..0, CF = bit 7 across OUT and LD
+    out (c), a
+    ld a, (hl)
+    rla
+    or 0x80
+    out (c), a                  ; bits 13..7
     ret
 
 ; Divisors for 115200 baud, indexed by NextReg 0x11 (video timing).

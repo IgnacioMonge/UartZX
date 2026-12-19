@@ -29,8 +29,8 @@ from its first release.
   (`bindings/z88dk/uartzx_next.lst`, `uartzx_divmmc.lst`, `uartzx_ay.lst`,
   sources in `bindings/z88dk/lib/`): build the list into a library once and
   link it with `-l`. A C program that calls `uartzx_init`, `uartzx_write` and
-  `uartzx_read` (`zsdcc`) grows by `88 B` on divMMC, `234 B` on Next and
-  `358 B` on AY, against `564 B`, `1473 B` and `929 B` with the single
+  `uartzx_read` (`zsdcc`) grows by `88 B` on divMMC, `227 B` on Next and
+  `358 B` on AY, against `564 B`, `1466 B` and `929 B` with the single
   objects. The libraries also serve assembly programs built with
   `z88dk-z80asm`.
 - `z88dk` C bindings for the AY backend (`uartzx_ay.lst`, `uartzx_ay.asm`),
@@ -67,13 +67,26 @@ from its first release.
   marked as unpinned and unverified against raw source.
 - `next_core_try.inc`: the Next core without the blocking `uart_write`, for
   applications whose only single-byte transmitter is `uart_try_write`. With
-  `next_try_write.inc` it takes 183 B instead of 241 B; `next_core.inc` is
-  unchanged. [Integration](docs/integration.md#simultaneous-next-rx-and-tx)
+  `next_try_write.inc` it takes 175 B versus 233 B with the blocking writer.
+  [Integration](docs/integration.md#simultaneous-next-rx-and-tx)
+- Next `uart_set_divisor` and `uartzx_set_divisor()` take a pointer to a
+  single table entry. The 110 T routine never masks interrupts or accesses
+  NextRegs. Tests inject an interrupt at every T-state of both baud setters
+  after initialization in both cores. `compare_ports.py` now covers the new
+  entry, cached timing and the table offset returned by `uart_init` and
+  `uart_set_baud` in DE.
 - [Next IM2 game example](examples/next_im2_rx.inc) for re-arming after
   batch reads, with tests for residual input, backpressure and RX faults.
 
 ### Changed
 
+- Next `uart_set_baud` and `uartzx_set_baud()` reuse the video timing saved
+  by initialization. In the Z80 model, a rate change drops from 238 T
+  and six port accesses to 163 T and three UART writes with interrupts
+  untouched. Each core saves 8 B of code. The [NEX probe](docs/next-probe.md)
+  formats the ESP rate once at startup. Rebuild with the updated
+  `next_vars.inc` or z88dk library. [Custom state layouts](docs/integration.md#next-compatible-adapter)
+  need one extra writable byte, `uart_timing_cache: defb 0`.
 - Next `uart_read_block_now` and `uart_write_block_fast` use 64 and 70 T per
   byte in steady state, down from 66 and 72 T before hardware waits. Each
   routine costs one extra byte. A regression exercises 32 KiB per direction
@@ -96,7 +109,7 @@ from its first release.
   timing and register contract are unchanged.
 - The single objects `uartzx_next.asm` and `uartzx_divmmc.asm` are now made
   of the library modules and include every one of them, the new tables and
-  ring routines too: the same C program is `103 B` larger on Next and `47 B`
+  ring routines too: the same C program is `96 B` larger on Next and `47 B`
   larger on divMMC than with 1.0.0. Link the library to avoid it.
 - The bindings export the assembly names (`uart_*`, `UART_*`, `NEXTREG_*`)
   as public symbols; 1.0.0 exported only `_uartzx_*`.
@@ -112,6 +125,19 @@ from its first release.
 
 ### Fixed
 
+- Two interrupts could restore the NextReg selector after the wrong register
+  had supplied the Next baud index. Both cores now protect the timing read
+  in `uart_init` and on first use of `uart_set_baud` with zeroed state.
+  Initialize before enabling interrupts to avoid masking a short IRQ pulse
+  during the 46 T read. Tests cover every 14-bit encoding and all starting
+  phases of a 122 T interrupt period.
+- The [Next IM2 example](examples/next_im2_rx.inc) detects framing errors
+  even when no byte reaches the FIFO. Call `game_im2_service` under DI
+  after empty reads too. This costs 13 B in the example and no extra RAM.
+- The [fast divMMC loop](examples/divmmc_duplex_shared.inc) could return
+  busy early with RX pending at turbo speeds. It now covers a 2496 T TX
+  interval in emulation with the same 16-poll limit, code size and steady
+  3.5 MHz timing. These changes have only been tested in emulation.
 - The block-send regression now counts arrivals through RET and the next
   RX attempt. A 574-byte fast send at 2 Mbaud can already lose input.
 - The [polling example](examples/game_frame_loop.inc) and integration guide
@@ -417,5 +443,5 @@ from its first release.
   Regressions cover these cases, Next recovery under drip input, and RX
   service during stalled TX using the immediate write primitive.
 
-[Unreleased]: https://github.com/IgnacioMonge/UartZX/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/IgnacioMonge/UartZX/compare/v1.0.0...main
 [1.0.0]: https://github.com/IgnacioMonge/UartZX/releases/tag/v1.0.0

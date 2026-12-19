@@ -7,6 +7,7 @@ from pathlib import Path
 
 from harness import ORG, ROOT, Driver, assemble, sjasmplus, source, z80asm
 from test_divmmc import ZxUnoUart
+from test_modularity import CORE, STATE
 from test_next import FRAMING, OVERFLOW, FlushStatusUart, NextUart
 
 BSS = 0xD000
@@ -17,20 +18,18 @@ RING_PAGE = RING >> 8
 class Ring256(unittest.TestCase):
     def test_assembly_parity_sizes_and_separate_object_link(self):
         cases = (
-            ("divmmc", ("divmmc_core.inc", "ring256.inc"), ("divmmc_vars.inc", "ring256_vars.inc"), 77),
+            ("divmmc", ("divmmc_core.inc", "ring256.inc"), ("divmmc_vars.inc", "ring256_vars.inc"), 134),
             ("next", ("next_core.inc", "next_read_block_now.inc", "ring256.inc", "next_ring256_fast.inc"),
-             ("next_vars.inc", "ring256_vars.inc"), 209 + 30),
+             ("next_vars.inc", "ring256_vars.inc"), 30 + 134 + 72),
         )
-        for name, code_parts, var_parts, base_size in cases:
+        for name, code_parts, var_parts, extra in cases:
             with self.subTest(backend=name), tempfile.TemporaryDirectory() as tmp:
                 tmp = Path(tmp)
                 includes = [source(p) for p in code_parts + var_parts]
                 sj = sjasmplus(tmp, "sj", includes)
                 z80 = z80asm(tmp, "z80", includes)
                 self.assertEqual(sj, z80)
-                code_bytes = len(sj) - len(var_parts) - (1 if name == "next" else 0) - 2
-                # Verify exact size above base_size and separate-object link.
-                self.assertGreater(len(sj), base_size)
+                self.assertEqual(len(sj), CORE[name] + extra + STATE[name] + 3)
                 (tmp / "caller.asm").write_text(
                     f"SECTION code_user\nORG {ORG}\n"
                     "EXTERN uart_init, uart_ring_init, uart_ring_drain, uart_ring_pop\n"

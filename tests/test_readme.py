@@ -8,6 +8,7 @@ from pathlib import Path
 
 from harness import ORG, ROOT, Driver, assemble, sjasmplus, z80asm
 from test_divmmc import FloatingBus48K, NoUart, ZxUnoUart
+from test_modularity import CORE, STATE
 from test_next import FRAMING, NextUart
 from ay_model import AyUart
 
@@ -64,7 +65,7 @@ class Readme(unittest.TestCase):
                             for f in files]
                 code = sjasmplus(tmp, "sj", includes)
                 self.assertEqual(code, z80asm(tmp, "z80", includes))
-                self.assertEqual(len(code), 209 + 2 + extra + state)
+                self.assertEqual(len(code), CORE["next"] + STATE["next"] + extra + state)
 
     def test_portable_receive_step_for_all_backends(self):
         for backend, device in (("divmmc", ZxUnoUart), ("next", NextUart), ("ay", AyUart)):
@@ -93,13 +94,13 @@ class Readme(unittest.TestCase):
                 self.assertEqual(uart.errors, [])
 
     def test_minimal_examples(self):
-        for backend, block, size in zip(("divmmc", "next", "ay"), examples()[2:], (78, 211, 335)):
+        for backend, block in zip(("divmmc", "next", "ay"), examples()[2:]):
             with self.subTest(backend=backend), tempfile.TemporaryDirectory() as tmp:
                 tmp = Path(tmp)
                 path = tmp / "minimal.inc"
                 path.write_text(block)
                 image = sjasmplus(tmp, "sj", [path.as_posix()])
-                self.assertEqual(len(image), size)
+                self.assertEqual(len(image), CORE[backend] + STATE[backend])
                 self.assertEqual(image, z80asm(tmp, "z80", [path.as_posix()]))
         self.assertEqual(len(examples()), 5)
 

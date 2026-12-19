@@ -173,7 +173,7 @@ Read from the Next core (`cores/zxnext/src/serial/uart.vhd`, `ports.txt`,
 | Recover inside the driver: mark a gap in the ring, drain the FIFO | SpecTalkZX | Taken as `uart_flush`; the gap marker stays in the application | The driver owns no ring. SpecTalkZX objected to a latch that only cleared itself when the FIFO ran empty; here the application clears it when it chooses |
 | Ignore receive errors | BitStream | Available as `uart_read_raw` | |
 | `uart_read_raw` returns the byte on the read that latches an error | external audit | Not taken; documented in the header | Measured: +13 bytes. Only BitStream reads raw, and it loses one poll per error |
-| Lean callable read | NetChessZX (80 T-states, no gate) | Taken: 58 T raw, 80 T gated when empty | BridgeZXadv 117, SpecTalkZX 99 |
+| Lean callable read | NetChessZX (80 T-states, no gate) | Taken: 40 T raw, 62 T gated when empty | BridgeZXadv 117, SpecTalkZX 99 |
 | One-byte RX cache, peek with value | BridgeZXadv | Dropped | The FIFO keeps the byte; `uart_ready` is status only |
 | TX refuses while RX errors are latched | BridgeZXadv, NetChessZX (C layer) | Dropped | RX health does not decide whether a byte can be queued; the application can test `uart_rx_errors` |
 | Bounded TX wait with a failure latch | SpecTalkZX, BitStream | Taken, 4096 samples | Over ten byte times at 9600 baud and 28 MHz (the NetManZX sizing). 256 samples (BridgeZXadv, NetChessZX) are under one byte there |
@@ -184,8 +184,8 @@ Read from the Next core (`cores/zxnext/src/serial/uart.vhd`, `ports.txt`,
 | 2000000 baud table | BridgeZXadv and NetManZX disagree | The BridgeZXadv values | Nearest divisors; a test checks every table against the documented clocks |
 | 230400 derived by halving 115200 | NetChessZX | Dropped | Same values as the table |
 | Divisor stored as ready-made port bytes | SpecTalkZX | Dropped | Only pays off with a single rate |
-| Timing index masked with `and 7` | NetManZX, SpecTalkZX, BitStream | Taken | The field is three bits, the rest reserved zero |
-| DI/EI around the NextReg select and read | BridgeZXadv, NetChessZX, NetManZX | Replaced | `uart_set_baud` verifies the selection and retries. After 256 rejected samples it masks interrupts for one select/read pair and restores the incoming interrupt state |
+| Three-bit timing index | NetManZX, SpecTalkZX, BitStream | Taken | The cache tag replaces the five reserved bits and keeps the low three. |
+| DI/EI around the NextReg select and read | BridgeZXadv, NetChessZX, NetManZX | Taken with IFF preservation | Two interrupts can restore the selector after a wrong read. `uart_init` protects one select/read pair and saves the timing. Subsequent `uart_set_baud` calls leave NextRegs and interrupt state untouched. |
 | Drain inside init | BridgeZXadv, SpecTalkZX | Dropped | The frame reset empties the FIFOs |
 | Flush | BridgeZXadv (to first empty poll), SpecTalkZX (512 reads; or to empty, 1024 at most) | Taken as a quiet-window flush | At 28 MHz the FIFO looks empty after every byte; a count can end with bytes left when the FIFO was full |
 | Flush that gives up says so | none | Added | The first sample beyond `UART_FLUSH_MAX` with a byte or a new RX error returns CF=1. The driver retains the observed error bits, sets `UART_RX_OVERFLOW` and keeps reads gated until recovery |
@@ -208,10 +208,10 @@ a Next adds at 28 MHz.
 |---|---|---|---|---|
 | Read, nothing pending | 62 (40 raw) | 117 | 80 | 99 |
 | Read, byte returned | 96 (74 raw) | not counted | not counted | not counted |
-| Size | 356 bytes | 360 bytes | 239 bytes | 267 bytes |
+| Size | 349 bytes | 360 bytes | 239 bytes | 267 bytes |
 
-- The 356 bytes include the 115200 table, interrupt-state-preserving reset
-  controls and two state bytes. The duplex core alone is 211 bytes including
+- The 349 bytes include the 115200 table, interrupt-state-preserving reset
+  controls and three state bytes. The duplex core alone is 204 bytes including
   state. The pre-modularity total was 331 bytes.
   Each further rate adds 16. The 360 of BridgeZXadv include three tables.
 - Nearest divisors still miss the rate. The worst case of each table:
@@ -235,8 +235,17 @@ a Next adds at 28 MHz.
   `next_write_block.inc` adds 50 bytes. Each loop uses a 10 T conditional
   absolute jump, saving 2 T per taken branch at a cost of 1 byte and 3 T
   on the final branch. RAM, stack use and per-byte status checks are unchanged.
-- `uart_read_block`, the quiet-window `uart_flush` and the selection
-  read-back in `uart_set_baud` are new code.
+- `uart_init` saves the video timing in one byte. Values `0xF8..0xFF`
+  represent modes 0..7, so zeroed RAM is distinct from mode 0. After init,
+  `uart_set_baud` takes 163 T with a table base. `uart_set_divisor` takes
+  110 T with a pointer to one entry. Both execute three OUTs, leave
+  interrupts untouched and use no internal stack space.
+- `uart_init` takes 360 T with interrupts disabled on entry or 364 T with
+  interrupts enabled. The first `uart_set_baud` before init with zeroed
+  state takes 285 or 289 T respectively. Only these reads protect the
+  selector for 46 T from DI through IN. A short IRQ pulse can be missed
+  during that interval. Initialize before enabling interrupts to avoid it.
+  Counts include RET and exclude hardware waits and interrupt handlers.
 
 ### What adopting it changes in each application
 

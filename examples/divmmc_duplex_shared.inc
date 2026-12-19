@@ -108,9 +108,9 @@ divmmc_duplex_try:
     inc de
     dec c
 divmmc_duplex_count:
-    nop                         ; keep last retry past one TX slot at 28 MHz
+    jr $+2                      ; 12 T delay, last poll at >=2497 T with early RX
     dec h
-    jp z, divmmc_duplex_unsent
+    jr z, divmmc_duplex_unsent
     push bc
     jr divmmc_duplex_try
 divmmc_duplex_status:

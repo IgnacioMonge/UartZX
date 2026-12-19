@@ -23,6 +23,7 @@ class Esp(NextUart):
     def __init__(self, board=2, video=0):
         super().__init__()
         self.board = board
+        self.timing_reads = 0
         self.video = video
         self.command = bytearray()
         self.payload = None
@@ -41,7 +42,10 @@ class Esp(NextUart):
         if port == 0x133B and self.controlled and not self.fifo and not self.arrivals:
             self.feed(bytes([self.controlled.popleft()]))
         if port == 0x253B:
-            return {5: self.video, 0x0F: self.board, 0x11: 0, 1: 0x32, 0x0E: 0x0A, 7: 3}.get(self.nextreg, 0)
+            if self.nextreg == 0x11:
+                self.timing_reads += 1
+                return self.timing
+            return {5: self.video, 0x0F: self.board, 1: 0x32, 0x0E: 0x0A, 7: 3}.get(self.nextreg, 0)
         return super().inp(port)
 
     def out(self, port, value):
@@ -358,6 +362,7 @@ class BatchCpu(unittest.TestCase):
         self.assertEqual(esp.reports[-1][4], 6)
         self.assertEqual(esp.errors, [])
         self.assertEqual(esp.framing_divisors, [2917])
+        self.assertEqual(esp.timing_reads, 1)
 
     def test_actual_cpu_mismatch_fails_before_payload_and_restores(self):
         driver, esp = self.driver(blocked_cpu=1)
@@ -530,7 +535,23 @@ class ProbeCpu(unittest.TestCase):
 
     def test_full_matrix_reports_and_payloads(self):
         driver, esp = self.driver()
+        esp.timing = 6  # 33 MHz gives distinct UART divisors and AT command digits.
+        programmed = []
+        out = esp.out
+
+        def trace(port, value):
+            out(port, value)
+            if port == 0x143B:
+                self.assertEqual(driver.m.iff1, bool(programmed))  # only init runs under DI
+                if value & 0x80:
+                    programmed.append(esp.divisors[0])
+
+        esp.out = trace
         driver.call("probe_run")
+        self.assertEqual(esp.timing_reads, 1)
+        self.assertEqual(programmed, [286, 17, 286, 286, 286, 17, 17, 286])
+        self.assertIn(b"AT+UART_CUR=1941000,", esp.sent)
+        self.assertTrue(all(report[9] == 6 for report in esp.reports))
         self.assertFalse(driver.carry)
         self.assertEqual(esp.errors, [])
         self.assertEqual(esp.reports[0][4], 0)

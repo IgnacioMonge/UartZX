@@ -32,14 +32,20 @@
 ;
 ;   uart_init        Select the ESP UART, empty the FIFOs, 8N1 without flow
 ;                    control, 115200 baud, clear both failure latches.
-;                    Destroys A, BC, DE, HL.
+;                    Refreshes the timing cache. DE = table offset (2 * timing).
+;                    An NMI must preserve NextReg selection. Destroys A, BC, HL.
 ;   uart_set_baud    HL = divisor table (uart_baud_115200 here, the others in
 ;                    next_baud_*.inc). Selects ESP and clears divisor bits
 ;                    16..14 before writing the lower 14 bits. Keep ESP
 ;                    selected across both divisor writes. Change the ESP side
-;                    first and call uart_flush afterwards. Maskable IRQ
-;                    handlers may use NextRegs. An NMI must preserve NextReg
-;                    selection. Destroys A, BC, DE, HL.
+;                    first and call uart_flush afterwards. After uart_init,
+;                    uses the cached timing without masking interrupts. With
+;                    zeroed state before init, samples once as uart_init does.
+;                    Returns DE as uart_init. Destroys A, BC, HL.
+;   uart_set_divisor HL = address of one 14-bit divisor, e.g. table + DE
+;                    from uart_init. Same ESP selection and write rules.
+;                    No NextReg access or interrupt masking. Preserves DE.
+;                    Destroys A, BC, HL.
 ;   uart_read        CF=1 and A = byte, or CF=0: nothing waiting, or errors
 ;                    latched (uart_rx_errors is not zero). Destroys BC.
 ;                    Preserves DE, HL. 62 T-states empty, 96 with a byte.
@@ -128,51 +134,45 @@ uart_init:
     out (c), e
     ld hl, uart_baud_115200
 
-uart_set_baud:
+uart_sample_timing:
     ld bc, NEXTREG_SELECT
-    ld d, 0                     ; 256 tries, so a machine without NextRegs returns
-uart_set_baud_timing:
-    ld a, NEXTREG_VIDEO_TIMING
-    out (c), a
-    inc b                       ; NEXTREG_DATA
-    in e, (c)
-    dec b
-    in a, (c)                   ; a handler may have selected another register
-    cp NEXTREG_VIDEO_TIMING
-    jr z, uart_set_baud_index
-    dec d
-    jr nz, uart_set_baud_timing
-    ; All 256 selections were displaced. Protect one final select/read pair.
+    ld de, NEXTREG_VIDEO_TIMING + (NEXTREG_DATA & 0xFF00)
     ld a, i                     ; P/V = IFF2
     di
-    push af
-    ld a, NEXTREG_VIDEO_TIMING
-    out (c), a
-    inc b
-    in e, (c)
-    pop af
-    jp po, uart_set_baud_index
-    ei
-uart_set_baud_index:
-    ld a, e
-    and 7                       ; timings 0..6 VGA, 7 HDMI
+    out (c), e
+    ld b, d                     ; switch to NEXTREG_DATA without changing P/V
+    jp po, uart_set_baud_timing
+    ei                          ; IRQs resume only after the IN
+uart_set_baud_timing:
+    in a, (c)
+    or 0xF8                     ; tag modes 0..7 as F8..FF, keep zero for cold BSS
+    ld (uart_timing_cache), a
+    jr uart_baud_index
+
+uart_set_baud:
+    ld a, (uart_timing_cache)
+uart_baud_index:
+    sub 0xF8
+    jr c, uart_sample_timing    ; support a first call before uart_init
     add a, a
     ld e, a
     ld d, 0
     add hl, de
+
+uart_set_divisor:
+    ld bc, UART_SELECT
+    ld a, UART_SELECT_ESP
+    out (c), a                  ; select ESP and clear divisor bits 16..14
+    dec b                       ; UART_RX
     ld a, (hl)
     inc hl
-    ld h, (hl)
-    ld l, a                     ; HL = divisor
-    ld b, UART_SELECT / 256     ; C is already the low byte of every port here
-    ld d, UART_SELECT_ESP
-    out (c), d                  ; select ESP and clear divisor bits 16..14
-    dec b                       ; UART_RX
-    and 0x7F
-    out (c), a                  ; bits 6..0
-    add hl, hl
-    set 7, h
-    out (c), h                  ; bits 13..7
+    rlca
+    srl a                       ; A = bits 6..0, CF = bit 7 across OUT and LD
+    out (c), a
+    ld a, (hl)
+    rla
+    or 0x80
+    out (c), a                  ; bits 13..7
     ret
 
 ; Divisors for 115200 baud, indexed by NextReg 0x11 (video timing).
