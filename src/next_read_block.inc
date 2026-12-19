@@ -12,32 +12,33 @@ uart_read_block:
     ret z                       ; nothing waiting, CF=0
     dec a                       ; only clean RX-ready was 1
     jr nz, uart_read_block_check
-uart_read_block_ready:
-    ld e, UART_ERROR_MASK + UART_RX_READY
 uart_read_block_byte:
-    inc b                       ; UART_RX
-    ini                         ; store, HL+1, B back to UART_TX
+    inc b                       ; first byte on entry or after a gap
+    ini
     dec d
-    jr z, uart_read_block_full  ; buffer full, CF=1
+    scf                         ; INI leaves CF undefined
+    ret z                       ; no need to prepare the loop for one byte
+    ld e, UART_ERROR_MASK + UART_RX_READY
+uart_read_block_bulk:
     in a, (c)
     and e
     dec a
-    jp z, uart_read_block_byte  ; queued bytes never reload the idle counter
-    ld e, UART_IDLE_POLLS
-    jr uart_read_block_check    ; this sample counts toward the idle window
-uart_read_block_poll:
+    jr nz, uart_read_block_gap
+    inc b
+    ini                         ; store, advance HL, restore BC = UART_TX
+    dec d
+    jp nz, uart_read_block_bulk
+    scf
+    ret
+uart_read_block_gap:
+    ld e, UART_IDLE_POLLS       ; count this sample as the first idle poll
+uart_read_block_check:
+    inc a                       ; recover sampled bits, CF still clear from AND
+    jp nz, uart_latch_rx_error
+    dec e
+    ret z                       ; idle
     in a, (c)
     and UART_ERROR_MASK + UART_RX_READY
     dec a
-    jr z, uart_read_block_ready
-uart_read_block_check:
-    inc a                       ; recover sampled bits; CF still clear from AND
-    jr nz, uart_read_block_error
-    dec e
-    jr nz, uart_read_block_poll
-    ret                         ; idle, CF=0
-uart_read_block_full:
-    scf                         ; INI leaves CF undefined on real hardware
-    ret
-uart_read_block_error:
-    jp uart_latch_rx_error      ; returns for this routine; CF=0 from AND
+    jp nz, uart_read_block_check
+    jr uart_read_block_byte

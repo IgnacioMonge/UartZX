@@ -55,18 +55,38 @@ Counts include setup and exclude interrupts, contention and Next wait states.
 | ZX / Next | `uart_ring_read`, 255 bytes across wrap | 9,586 | 5,524 | 42.4% |
 | ZX | `uart_ring_drain`, budget 128, empty | 321 | 218 | 32.1% |
 | ZX | `uart_ring_drain`, budget 128, one held byte | 554 | 391 | 29.4% |
-| ZX | `uart_read_block`, 256 bytes, 304 T between release and arrival | 91,175 | 90,689 | 0.5% |
-| ZX | `uart_read_block`, 256 bytes, 308–312 T between release and arrival | 96,785 | 90,689 | 6.3% |
+| ZX | `uart_read_block`, 256 bytes, 304 T between release and arrival | 91,175 | 90,684 | 0.5% |
+| ZX | `uart_read_block`, 256 bytes, 308–312 T between release and arrival | 96,785 | 90,684 | 6.3% |
 | Next | `uart_ring_drain`, 255 bytes queued | 57,841 | 42,459 | 26.6% |
-| Next | `uart_read_block`, 256 bytes queued | 18,736 | 15,683 | 16.3% |
-| Next | `uart_write_block_fast`, 64 bytes, empty TX FIFO | 4,554 | 3,942 | 13.4% |
+| Next | `uart_read_block`, 256 bytes queued | 18,736 | 15,680 | 16.3% |
+| Next | `uart_write_block_fast`, 64 bytes, empty TX FIFO | 4,554 | 3,833 | 15.8% |
 
 The ZX delay range comes from the [divTIESUS model sweep](divmmc-ab.md#why-the-304-t-model-overestimates-b).
-These are CPU costs. A saturated transmitter still has to wait for line
-capacity. On Next, with a 140 T byte time and empty FIFOs, a 1,024-byte
-send took 134,731 T versus 134,672 T before. With a continuously ready
-transmitter the same loop fell from 71,754 T to 61,584 T. A one-byte call
-on Next costs 7 T more for RX with one byte of room and 18 T more for fast TX.
+For short blocks, compare the original loops, the first bulk optimisation
+([`1d9c34a`](https://github.com/IgnacioMonge/UartZX/commit/1d9c34a19f8697deb65e2c48ca4400b96581de94))
+and the current code. RX starts with one byte waiting. With room for two,
+the second byte never arrives and the driver runs the full idle timeout.
+
+| Backend and operation | `c70cf97` | `1d9c34a` | Current |
+|---|---:|---:|---:|
+| ZX RX, room for one | 140 | 164 | 137 |
+| ZX RX, room for two | 982 | 1,030 | 977 |
+| Next RX, room for one | 121 | 128 | 110 |
+| Next RX, room for two | 5,586 | 5,605 | 5,499 |
+| Next fast TX, one byte, FIFO ready | 144 | 162 | 144 |
+
+With room for two, the last of the 32 ZX or 96 Next idle polls now falls
+838 T or 5,361 T after the first data read. A byte arriving just after that
+sample stays available to the next call.
+
+For a 1,024-byte Next send with space always available, the three counts
+are 71,754, 61,584 and 60,116 T. With initially empty FIFOs, no RX traffic
+and a 140 T byte time, they are 134,672, 134,731 and 134,628 T. Once the
+FIFO fills, line speed dominates and the polling phase affects the last wait.
+For example, if a full FIFO frees a slot at T=75, the current one-byte TX
+samples at T=72 and T=200 and returns at T=325. At `1d9c34a` the first
+sample was at T=77, so that same call finished at T=162. The ready figures
+assume space at the first sample.
 
 ## divMMC / ZX-Uno (2026-11-14)
 
@@ -142,12 +162,13 @@ it does not apply to this hardware.
   bytes; sharing the L-input algorithm trades +2 code bytes/+30 T-states/+2
   stack bytes there for a Classic path with no integration overhead.
 - `uart_read`: 60 T-states empty, 103 with a byte (measured by the test).
-- `uart_read_block` keeps the data selector in D while polling. The read
-  releases RTS 43 T after a positive poll. At simulated frame delays of
-  304–312 T, successive reads are 355 T apart.
-  The routine adds 6 code bytes and two temporary stack bytes. A single
-  byte with room for one takes 164 T, up from 140 T. These measurements
-  exclude contention and interrupts.
+- `uart_read_block` occupies 79 bytes. The first status sample leaves
+  the selector in A. An empty call takes 64 T and a one-byte buffer fills
+  in 137 T, both without internal stack use. Only a larger buffer needs
+  two stack bytes to keep the remaining room while D samples status.
+  Two initial polls and five groups of six preserve the 32-sample limit.
+  In this loop a positive poll releases RTS 43 T later. At simulated frame
+  delays of 304–312 T, successive reads are 355 T apart.
 
 ### What adopting it changes in each application
 
@@ -229,7 +250,7 @@ Read from the Next core (`cores/zxnext/src/serial/uart.vhd`, `ports.txt`,
 | 50/60 Hz detection | NetChessZX | Left to the application | Timeout pacing, not a UART matter |
 | Read timeouts counted in frames | NetManZX | Left to the application | Depends on the ROM frame counter and the keyboard |
 | Hardware flow controls | NextSync configuration pattern | Optional `next_flow.inc` | 32 B, no state: change only ESP frame bit 5, restore UART selection and preserve IFF. Board/pin capability, ESP negotiation, deadlines and fallback stay in the caller; init keeps flow off |
-| Block send with the status test inline | none | Added as `uart_write_block_fast`, optional file `next_write_block.inc` | 60 T-states a byte against 183 through `send.inc`, which at 28 MHz cannot keep up with 2000000 baud. Both counts leave out the Next's wait states. Same checks: a not-full status read that keeps the receive errors before every byte, the wait of `uart_write` on a full FIFO, the failure latch. A test runs both senders through the same six cases and compares every result. External audit |
+| Block send with the status test inline | none | Added as `uart_write_block_fast`, optional file `next_write_block.inc` | 117 T per pair with room in the FIFO. The generic `send.inc` path takes 183 T per byte, above the 140 T budget at 28 MHz and 2000000 baud. Both exclude Next wait states. Tests compare output, latched errors and the unsent suffix with the generic sender. |
 
 ### Numbers
 
@@ -261,15 +282,17 @@ a Next adds at 28 MHz.
   The tests calculate the rate error for each entry. Whether a particular
   ESP tolerates the 3.57 % error at index 7 requires a physical test.
 - `uart_write` takes 128 T-states when the FIFO has room.
-- `uart_read_block` keeps the status mask in E while bytes are queued
-  (61 T/byte). Only a gap needs the 96-sample idle counter. At 2000000 baud
-  and 28 MHz a byte arrives every 140 T-states.
+- `uart_read_block` occupies 58 bytes. A one-byte buffer fills in 110 T.
+  With two or more bytes queued and enough data to fill the buffer, the
+  call costs `61 × bytes + 64` T. Only a gap needs the 96-sample idle
+  counter. At 2000000 baud and 28 MHz a byte arrives every 140 T-states.
 - `next_read_block_now.inc` adds 30 bytes and drains queued data in 64 T/byte.
   It returns on the first empty sample.
-- `next_write_block.inc` adds 60 bytes. The fast sender counts down the
-  low byte first, then whole 256-byte spans. With room in the FIFO and no
-  errors a nonempty call takes `60 × bytes + 14 × ceil(bytes / 256) + 88` T.
-  The setup pays off from three bytes. A full FIFO still uses `uart_write`
+- `next_write_block.inc` adds 93 bytes. The first byte can finish the
+  call in 144 T. The loop then handles two bytes in 117 T, with a fresh
+  status check before each write. It finishes the low byte of the length
+  first (zero means 256), then any full 256-byte spans. With space in the
+  FIFO and no errors, 64 bytes take 3,833 T. A full FIFO uses `uart_write`
   and a timeout returns the exact unsent length in BC.
 - `uart_init` saves the video timing in one byte. Values `0xF8..0xFF`
   represent modes 0..7, so zeroed RAM is distinct from mode 0. After init,

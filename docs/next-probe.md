@@ -129,8 +129,8 @@ errors. Each table entry combines two 16 KiB passes.
 Each TX difference amounts to one 20 ms frame across the two passes.
 That run retained the baseline loops, saving 13 bytes for fast TX and 12
 for block RX relative to the candidate. A fresh comparison uses the current
-working tree. The later one-byte change to the TX loop and the immediate
-RX drain (`uart_read_block_now`) were outside this hardware comparison.
+working tree. The [current block loops](design.md#block-and-ring-costs)
+and immediate RX drain (`uart_read_block_now`) postdate this hardware run.
 The original NEX, manifest, candidate sources and telemetry are preserved
 in the local run directory `work/next-blocks-ab-01/`.
 

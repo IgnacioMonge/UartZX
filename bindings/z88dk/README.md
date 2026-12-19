@@ -30,8 +30,8 @@ A program that calls only `uartzx_init`, `uartzx_write` and `uartzx_read`
 
 | Backend | Library | Whole object | Saved |
 |---|---:|---:|---:|
-| divMMC / ZX-Uno | `+88 B` | `+569 B` | `481 B` |
-| ZX Spectrum Next | `+227 B` | `+1472 B` | `1245 B` |
+| divMMC / ZX-Uno | `+88 B` | `+587 B` | `499 B` |
+| ZX Spectrum Next | `+227 B` | `+1508 B` | `1281 B` |
 | AY-3-8912 | `+358 B` | `+928 B` | `570 B` |
 
 The library is plain `z80` code and also serves assembly programs built with

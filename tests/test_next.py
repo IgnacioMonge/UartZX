@@ -12,7 +12,7 @@ import unittest
 from collections import deque
 from pathlib import Path
 
-from harness import Driver
+from harness import STACK, Driver
 
 BAUDS = (9600, 19200, 38400, 57600, 230400, 460800, 576000, 921600, 1152000, 2000000)
 PARTS = (
@@ -774,6 +774,16 @@ class Next(unittest.TestCase):
         d.call("uart_write", a=0x57)
         self.assertEqual((d.carry, self.uart.sent), (False, b"\x57"))
 
+    def test_read_block_single_byte_full_or_idle(self):
+        for room, ticks, reads in ((1, 110, 2), (2, 5499, 98)):
+            with self.subTest(room=room):
+                self.uart.feed(b"Q")
+                self.d.io = 0
+                took = self.d.call("uart_read_block", hl=BUFFER, b=room, f=1)
+                self.assertEqual((took, self.d.io, self.d.carry, self.d.m.d),
+                                 (ticks, reads, room == 1, room - 1))
+                self.assertEqual((self.d.m.hl, self.d.m.memory[BUFFER]), (BUFFER + 1, ord("Q")))
+
     def test_read_block(self):
         d = self.d
         data = bytes((5 * i + 1) & 0xFF for i in range(300))
@@ -791,7 +801,7 @@ class Next(unittest.TestCase):
         took = d.call("uart_read_block", hl=BUFFER, b=0)
         self.assertEqual((d.carry, d.m.hl, d.m.d), (True, BUFFER + 256, 0))
         self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 256]), data[:256])
-        self.assertEqual(took, 61 * 256 + 67)
+        self.assertEqual(took, 61 * 256 + 64)
         d.call("uart_read_block", hl=BUFFER, b=64)
         self.assertEqual((d.carry, d.m.hl), (False, BUFFER + 44))
         self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 44]), data[256:])
@@ -1056,6 +1066,21 @@ class Next(unittest.TestCase):
                 if name == "failure latched":
                     self.assertEqual(slow[:4] + slow[6:], (True, 0, 300, b"", True))
 
+    def test_write_block_fast_latches_rx_errors_on_each_ready_path(self):
+        # The first sample and both halves of a pair can end a span.
+        for length in (1, 2, 3, 257):
+            with self.subTest(length=length):
+                uart = FlushStatusUart(lambda n: FRAMING if n == length else 0)
+                uart.byte = 50
+                d = Driver(PARTS, uart)
+                d.m.memory[d.symbols["uart_rx_errors"]] = OVERFLOW
+                data = bytes(i & 0xFF for i in range(length))
+                d.m.set_memory_block(BUFFER, data)
+                d.call("uart_write_block_fast", hl=BUFFER, bc=length)
+                self.assertEqual((d.carry, d.m.hl, d.m.bc), (False, BUFFER + length, 0))
+                self.assertEqual((uart.sent, uart.samples, uart.errors), (data, length, []))
+                self.assertEqual(self.errors(d), FRAMING | OVERFLOW)
+
     def test_write_block_fast_reports_remaining_across_chunk_boundary(self):
         length = 513
         data = bytes((7 * i + 3) & 0xFF for i in range(length))
@@ -1069,7 +1094,7 @@ class Next(unittest.TestCase):
                                           data[:accepted], 1, 0, False))
 
     def test_write_block_fast_initial_stall_preserves_full_length(self):
-        # Both zero counters represent 256. Even 0xFFFF must round-trip on CF.
+        # E=0 represents 256. Even 0xFFFF must round-trip on CF.
         uart = NextUart()
         uart.tx_stuck = True
         d = Driver(PARTS, uart)
@@ -1081,16 +1106,40 @@ class Next(unittest.TestCase):
                                  (True, BUFFER, length, 1))
         self.assertEqual((uart.sent, uart.errors), (b"", []))
 
+    def test_write_block_fast_maximum_length_without_stack_writes(self):
+        # The source spans the code and stack. A ready TX must leave both untouched.
+        d = self.d
+        self.uart.byte = 50
+        d.m.memory[STACK-8:STACK+2] = b"abcdefgh\0\0"
+        expected = bytes(d.m.memory[:0xFFFF])
+        took = d.call("uart_write_block_fast", hl=0, bc=0xFFFF, ix=0x1234, iy=0x5678)
+        self.assertEqual((d.carry, d.m.hl, d.m.bc, d.m.sp), (False, 0xFFFF, 0, STACK + 2))
+        self.assertEqual((d.m.ix, d.m.iy), (0x1234, 0x5678))
+        self.assertEqual(bytes(self.uart.sent), expected)
+        self.assertEqual(bytes(d.m.memory[:0xFFFF]), expected)
+        self.assertLessEqual(took, 3935772)  # previous ready-path cost
+
     def test_write_block_fast_cost(self):
         def fast_line(uart, d):  # the FIFO never fills: the loop alone
             uart.byte = 50
 
         _, slow, _ = self.block_send("uart_write_block", 1024, fast_line)
         self.assertEqual(slow // 1024, 183)
-        for length in (1, 64, 255, 256, 257, 1024):
-            result, fast, _ = self.block_send("uart_write_block_fast", length, fast_line)
-            self.assertEqual(result[:3], (False, length, 0))
-            self.assertEqual(fast, 60 * length + 14 * ((length + 255) // 256) + 88)
+        # Exercise both exits of the pair loop and the first span of each length.
+        for length, expected in ((1, 144), (2, 206), (3, 271), (64, 3833), (255, 15013),
+                                 (256, 15065), (257, 15161), (512, 30082), (1024, 60116)):
+            with self.subTest(length=length):
+                result, fast, _ = self.block_send("uart_write_block_fast", length, fast_line)
+                self.assertEqual(result[:3], (False, length, 0))
+                self.assertEqual(fast, expected)
+
+        def at_two_mbaud(uart, d):
+            uart.byte = 140
+
+        result, fast, uart = self.block_send("uart_write_block_fast", 1024, at_two_mbaud)
+        self.assertEqual(result[:3], (False, 1024, 0))
+        self.assertGreater(uart.full_seen, 0)
+        self.assertLessEqual(fast, 134672)  # c70cf97 including waits
 
 
 if __name__ == "__main__":

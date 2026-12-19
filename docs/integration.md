@@ -129,7 +129,7 @@ options, indirect calls or preprocessor feature combinations; the optional
 | `divmmc_write.inc` | `uart_write` (A), preserves A/BC/DE/HL | 12 B |
 | `divmmc_try_write_fast.inc` | `uart_try_write_fast` (L), one TX attempt, reports pending RX when busy | 25 B |
 | `divmmc_core.inc` | Open core, default destination and A adapter, same existing API | 77 B |
-| `divmmc.inc` | Compatible core + ready/flush/read-block | 162 B |
+| `divmmc.inc` | Compatible core + ready/flush/read-block | 180 B |
 
 Choose `divmmc_fast.inc` plus **one** failure destination: either define
 `uart_tx_fail EQU application_handler`, or include `divmmc_tx_fail.inc`.
@@ -144,8 +144,9 @@ The fast selection alone intentionally has no `uart_write` label. Both
 contract automatically. The +2 B/+30 T/+2 B stack tradeoff on compatible
 A-input writes, against the earlier 75 B core, buys a single shared algorithm
 with a zero-overhead Classic L entry. Read costs remain 60/103 T-states empty/byte.
-The optional `uart_read_block` uses two temporary stack bytes while
-polling. See the [block timing measurements](design.md#block-and-ring-costs).
+The optional `uart_read_block` fills a one-byte buffer in 137 T with no
+internal stack use. It needs two stack bytes only while polling for more
+data. See the [block timing measurements](design.md#block-and-ring-costs).
 
 For z88dk, pass `-I <UartZX>/src` for nested includes, including the compatible
 divMMC core. Use consumer-owned SECTION/PUBLIC/EXTERN declarations; shared
@@ -506,14 +507,15 @@ An existing error prevents all port reads. A new error is latched before the
 driver consumes the affected sample's data. The driver preserves E and IFF.
 
 With one queued byte, room for two and no further arrivals, this call takes
-150 T-states in the Z80 model. The gap-tolerant `uart_read_block` takes 5605
+150 T-states in the Z80 model. The gap-tolerant `uart_read_block` takes 5499
 while polling for a second byte. An initially empty FIFO costs 86 and 66 T
-respectively. A full, already queued 256-byte block takes 16434 and 15683 T,
+respectively. A full, already queued 256-byte block takes 16434 and 15680 T,
 excluding interrupts and hardware wait states.
 
 At 28 MHz and 2 Mbaud the budget is 140 T per simultaneous RX/TX byte pair.
-`uart_read_block_now` and `uart_write_block_fast` use 64 + 60 T in their
-steady loops. Calls, setup, waits and processing all use the remaining time.
+For two bytes each way, `uart_read_block_now` uses 128 T and
+`uart_write_block_fast` uses 117 T in their steady loops. That leaves
+35 T out of 280 for calls, setup, waits and processing.
 In `test_fast_duplex_with_pending_input`, 480 B were queued before 32 KiB of
 new input and 32 KiB of output. Draining up to 128 B before each 128 B send
 preserved the stream with 17 T per CALL and 100 T extra work per iteration.

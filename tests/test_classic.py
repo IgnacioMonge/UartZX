@@ -300,13 +300,29 @@ class Classic(unittest.TestCase):
             self.assertTrue(d.m.f & 0x40)  # Z identifies a latched failure.
             self.assertEqual((d.byte("_uart_tx_failed"), d.state_reads, d.failures), (state, 1, 0))
 
+    def test_read_block_one_byte_needs_no_stack_or_extra_poll(self):
+        for value in (0, 0x80, 0xFF):
+            uart = ClassicUart()
+            d = Driver(("divmmc_core.inc", "divmmc_read_block.inc", "divmmc_vars.inc"), uart)
+            uart.stack = lambda: d.m.sp
+            uart.feed([value, 0xA5])
+            uart.busy_until = FRAME  # TX busy does not veto RX
+            took = d.call("uart_read_block", hl=0xC0FF, b=1, f=1)
+            self.assertEqual((took, d.carry, d.m.hl, d.m.d, d.m.memory[0xC0FF]),
+                             (137, True, 0xC100, 0, value))
+            self.assertEqual((uart.status_reads, uart.data_reads, min(uart.stacks), uart.reg),
+                             (1, 1, STACK, 0xC7))
+            self.assertEqual((list(uart.queue), uart.errors), ([0xA5], []))
+            took = d.call("uart_read_block", hl=d.m.hl, b=1, f=1)
+            self.assertEqual((took, d.carry, d.m.hl, d.m.d), (64, False, 0xC100, 1))
+
     def test_read_block_releases_cts_at_nominal_and_divtiesus_rates(self):
         uart = ClassicUart()
         d = Driver(("divmmc_core.inc", "divmmc_read_block.inc", "divmmc_vars.inc"), uart)
         uart.stack = lambda: d.m.sp
         data = bytes(range(256))
         buf = 0xC0FF
-        for ticks in (FRAME, 308, 309, 310, 311, 312):
+        for ticks in range(FRAME, 313):
             with self.subTest(ticks=ticks):
                 d.elapsed += ticks
                 uart.stacks.clear()
@@ -314,16 +330,16 @@ class Classic(unittest.TestCase):
                 uart.feed(data)
                 d.m.memory[buf - 1] = d.m.memory[buf + 256] = 0xA5
                 took = d.call("uart_read_block", hl=buf, b=0)
-                self.assertEqual((took, d.carry, d.m.hl, d.m.d), (90689, True, buf + 256, 0))
+                self.assertEqual((took, d.carry, d.m.hl, d.m.d), (90684, True, buf + 256, 0))
                 self.assertEqual(bytes(d.m.memory[buf - 1:buf + 257]), b"\xA5" + data + b"\xA5")
                 self.assertEqual((min(uart.stacks), d.m.sp, uart.reg, uart.errors),
                                  (STACK - 2, STACK + 2, 0xC7, []))
 
-        # A partial return restores the saved capacity after all 8 x 4 idle polls.
+        # An isolated byte with room for more runs all 32 idle polls.
         d.elapsed += 312
         uart.status_reads = 0
         uart.feed(b"Z")
-        d.call("uart_read_block", hl=buf, b=2)
+        self.assertEqual(d.call("uart_read_block", hl=buf, b=2), 977)
         self.assertEqual((uart.status_reads, d.m.memory[buf], d.m.hl), (33, ord("Z"), buf + 1))
         self.assertEqual((d.carry, d.m.d, d.m.sp, uart.errors), (False, 1, STACK + 2, []))
 
