@@ -18,9 +18,9 @@ RING_PAGE = RING >> 8
 class Ring256(unittest.TestCase):
     def test_assembly_parity_sizes_and_separate_object_link(self):
         cases = (
-            ("divmmc", ("divmmc_core.inc", "ring256.inc"), ("divmmc_vars.inc", "ring256_vars.inc"), 134),
+            ("divmmc", ("divmmc_core.inc", "ring256.inc"), ("divmmc_vars.inc", "ring256_vars.inc"), 119),
             ("next", ("next_core.inc", "next_read_block_now.inc", "ring256.inc", "next_ring256_fast.inc"),
-             ("next_vars.inc", "ring256_vars.inc"), 30 + 134 + 72),
+             ("next_vars.inc", "ring256_vars.inc"), 30 + 119 + 58),
         )
         for name, code_parts, var_parts, extra in cases:
             with self.subTest(backend=name), tempfile.TemporaryDirectory() as tmp:
@@ -58,7 +58,7 @@ class Ring256(unittest.TestCase):
                 self.assertGreaterEqual(symbols["uart_ring_head"], BSS)
 
     def test_each_routine_is_a_leaf_and_the_whole_is_their_sum(self):
-        leaves = {"init": 11, "used": 9, "free": 10, "push": 25, "pop": 21, "drain": 58}
+        leaves = {"init": 11, "used": 9, "free": 10, "push": 20, "pop": 20, "drain": 49}
         state = [source("next_vars.inc"), source("ring256_vars.inc")]
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -69,13 +69,11 @@ class Ring256(unittest.TestCase):
             self.assertEqual(image, sjasmplus(tmp, "split", split))
             self.assertEqual(image, z80asm(tmp, "z80", split))
             self.assertEqual(len(image) - core, sum(leaves.values()))
-            for leaf, size in dict(leaves, read=30).items():
-                # drain and read call another leaf; every other one stands alone.
-                needs = {"drain": ["free"], "read": ["used"]}.get(leaf, [])
-                parts = [source("next_core.inc")] + [source(f"ring256_{n}.inc") for n in needs + [leaf]] + state
+            for leaf, size in dict(leaves, read=44).items():
+                parts = [source("next_core.inc"), source(f"ring256_{leaf}.inc")] + state
                 alone = sjasmplus(tmp, leaf, parts)
                 self.assertEqual(alone, z80asm(tmp, leaf + "_z80", parts))
-                self.assertEqual(len(alone) - core, size + sum(leaves[n] for n in needs), leaf)
+                self.assertEqual(len(alone) - core, size, leaf)
 
     def test_read_copies_in_order_across_the_wrap_and_frees(self):
         parts = ("next_core.inc", "ring256.inc", "ring256_read.inc", "next_vars.inc", "ring256_vars.inc")
@@ -102,17 +100,42 @@ class Ring256(unittest.TestCase):
         d.call("uart_ring_used")
         self.assertEqual(d.m.a, 24)
         more = d.call("uart_ring_read", hl=buf, b=255)  # capped by what is queued
-        self.assertEqual(more - took, 37 * (24 - 16) + 1)  # 37 T-states a byte; the cap branch, 1
+        self.assertEqual((took, more), (21 * 16 + 169, 21 * 24 + 138))  # wrap, contiguous
         self.assertEqual((d.m.a, d.m.hl, bytes(d.m.memory[buf : buf + 24])), (24, buf + 24, data[16:]))
         d.call("uart_ring_pop")
         self.assertFalse(d.carry)
 
         for i in range(255):  # a full ring leaves in one call
             d.call("uart_ring_push", a=i ^ 0x5A)
-        d.call("uart_ring_read", hl=buf, b=255)
+        self.assertEqual(d.call("uart_ring_read", hl=buf, b=255), 5524)
         self.assertEqual((d.m.a, bytes(d.m.memory[buf : buf + 255])), (255, bytes(i ^ 0x5A for i in range(255))))
         d.call("uart_ring_free")
         self.assertEqual(d.m.a, 255)
+
+    def test_read_page_end_and_interrupted_wrap(self):
+        d = Driver(("ring256_push.inc", "ring256_read.inc", "ring256_vars.inc"), NextUart())
+        m, buf = d.m, 0xC400
+        m.memory[d.symbols["uart_ring_page"]] = RING_PAGE
+        # IM1 tries to push 0x7E during the second span, preserving the caller's registers.
+        push = d.symbols["uart_ring_push"].to_bytes(2, "little")
+        m.set_memory_block(0x0038, bytes.fromhex("F5 C5 E5 3E 7E CD") + push + bytes.fromhex("E1 C1 F1 FB C9"))
+        for size in (6, 40, 255):
+            with self.subTest(size=size):
+                head = (250 + size) & 255
+                m.memory[d.symbols["uart_ring_head"]] = head
+                m.memory[d.symbols["uart_ring_tail"]] = 250
+                m.set_memory_block(RING, bytes(range(256)))
+                m.set_memory_block(buf, b"\xA5" * (size + 1))
+                d.frames = 0
+                d.elapsed = d.FRAME - 500
+                d.call("uart_ring_read", hl=buf, b=255, iff1=True, iff2=True)
+                self.assertEqual((m.a, m.hl, d.byte("uart_ring_tail")), (size, buf + size, head))
+                self.assertEqual(bytes(m.memory[buf:buf + size]), (bytes(range(256)) * 2)[250:250 + size])
+                self.assertEqual((m.memory[buf + size], d.frames, m.iff1), (0xA5, int(size > 6), True))
+                # A full ring stays full until the second span is safe to reuse.
+                self.assertEqual(d.byte("uart_ring_head"), head + (size == 40))
+                if size == 40:
+                    self.assertEqual(m.memory[RING + head], 0x7E)
 
     def test_push_pop_wraparound_capacity_and_abi(self):
         uart = NextUart()
@@ -133,8 +156,8 @@ class Ring256(unittest.TestCase):
 
         # Fill all 255 slots, then reject 256th without corrupting byte 0.
         for i in range(255):
-            d.call("uart_ring_push", a=i ^ 0x55, c=0x77, de=0x8899, ix=0x1234, iy=0x5678)
-            self.assertTrue(d.carry)
+            took = d.call("uart_ring_push", a=i ^ 0x55, c=0x77, de=0x8899, ix=0x1234, iy=0x5678)
+            self.assertEqual((took, d.carry), (96, True))
             self.assertEqual((d.m.c, d.m.de, d.m.ix, d.m.iy), (0x77, 0x8899, 0x1234, 0x5678))
         d.call("uart_ring_free")
         self.assertEqual(d.m.a, 0)
@@ -145,8 +168,8 @@ class Ring256(unittest.TestCase):
         # Pop 20 bytes, push 20 more across 0xFF -> 0x00 boundary.
         out = []
         for _ in range(20):
-            d.call("uart_ring_pop", bc=0x4455, de=0x6677, ix=0x1234, iy=0x5678)
-            self.assertTrue(d.carry)
+            took = d.call("uart_ring_pop", bc=0x4455, de=0x6677, ix=0x1234, iy=0x5678)
+            self.assertEqual((took, d.carry), (96, True))
             self.assertEqual((d.m.bc, d.m.de, d.m.ix, d.m.iy), (0x4455, 0x6677, 0x1234, 0x5678))
             out.append(d.m.a)
         for j in range(20):
@@ -174,11 +197,13 @@ class Ring256(unittest.TestCase):
         d = Driver(("divmmc_core.inc", "ring256.inc", "divmmc_vars.inc", "ring256_vars.inc"), uart)
         d.call("uart_init")
         d.call("uart_ring_init", a=RING_PAGE)
+        self.assertEqual(d.call("uart_ring_drain", b=128), 218)
+        self.assertEqual((d.m.a, d.carry), (0, False))
         uart.feed(b"ABC")
         d.io = 0
         d.call("uart_ring_drain", b=0)
         self.assertEqual((d.m.a, d.carry, d.io), (0, False, 0))
-        d.call("uart_ring_drain", b=3)
+        self.assertEqual(d.call("uart_ring_drain", b=128), 391)
         self.assertEqual((d.m.a, d.carry), (1, False))
         d.elapsed += 400
         d.call("uart_ring_drain", b=3)
@@ -195,16 +220,18 @@ class Ring256(unittest.TestCase):
 
         # Next: full ring triggers 0 I/O and CF=1; framing error stops drain cleanly.
         uart = NextUart()
-        d = Driver(("next_core.inc", "next_flush.inc", "ring256.inc", "next_vars.inc", "ring256_vars.inc"), uart)
+        d = Driver(("next_core.inc", "ring256.inc", "ring256_read.inc", "next_vars.inc", "ring256_vars.inc"), uart)
         d.call("uart_init")
         d.call("uart_ring_init", a=RING_PAGE)
         uart.feed(bytes(range(255)))
-        d.call("uart_ring_drain", b=255)
+        self.assertEqual(d.call("uart_ring_drain", b=255), 42459)
         self.assertEqual((d.m.a, d.carry), (255, True))
         uart.feed(b"Z")
         d.io = 0
         d.call("uart_ring_drain", b=10)
         self.assertEqual((d.m.a, d.carry, d.io), (0, True, 0))
+        self.assertEqual(d.call("uart_ring_read", hl=0xC400, b=255), 5492)
+        self.assertEqual(bytes(d.m.memory[0xC400:0xC4FF]), bytes(range(255)))
 
         uart = FlushStatusUart(lambda sample: 1 if sample <= 2 else (FRAMING | 1))
         d = Driver(("next_core.inc", "ring256.inc", "next_vars.inc", "ring256_vars.inc"), uart)
@@ -283,7 +310,7 @@ class Ring256(unittest.TestCase):
         uart.feed(big)
         took = d.call("uart_ring_drain_fast", b=255)
         self.assertEqual((d.m.a, d.carry), (255, True))
-        self.assertLess(took, 20_000)
+        self.assertEqual(took, 16558)
         self.assertEqual((d.m.memory[RING - 1], d.m.memory[RING + 256]), (0xA5, 0x5A))
         # Full ring makes zero UART I/O.
         uart.feed(b"Z")
@@ -291,7 +318,7 @@ class Ring256(unittest.TestCase):
         d.call("uart_ring_drain_fast", b=10)
         self.assertEqual((d.m.a, d.carry, d.io), (0, True, 0))
 
-        # RX framing error stops mid-span and preserves already stored bytes.
+        # A framing error in the second span preserves bytes from both spans.
         uart = FlushStatusUart(lambda sample: 1 if sample <= 2 else (FRAMING | 1))
         d = Driver(
             ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
@@ -300,8 +327,10 @@ class Ring256(unittest.TestCase):
         )
         d.call("uart_init")
         d.call("uart_ring_init", a=RING_PAGE)
+        d.m.memory[d.symbols["uart_ring_head"]] = d.m.memory[d.symbols["uart_ring_tail"]] = 255
         d.call("uart_ring_drain_fast", b=16)
         self.assertEqual((d.m.a, d.carry, d.byte("uart_rx_errors")), (2, False, FRAMING))
+        self.assertEqual(d.byte("uart_ring_head"), 1)
         self.assertEqual(len(uart.fifo), 1)
         d.call("uart_ring_pop")
         self.assertEqual(d.m.a, ord("X"))

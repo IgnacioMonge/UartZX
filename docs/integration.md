@@ -128,7 +128,7 @@ options, indirect calls or preprocessor feature combinations; the optional
 | `divmmc_write.inc` | `uart_write` (A), preserves A/BC/DE/HL | 12 B |
 | `divmmc_try_write_fast.inc` | `uart_try_write_fast` (L), one TX attempt, reports pending RX when busy | 25 B |
 | `divmmc_core.inc` | Open core, default destination and A adapter, same existing API | 77 B |
-| `divmmc.inc` | Compatible core + ready/flush/read-block | 156 B |
+| `divmmc.inc` | Compatible core + ready/flush/read-block | 162 B |
 
 Choose `divmmc_fast.inc` plus **one** failure destination: either define
 `uart_tx_fail EQU application_handler`, or include `divmmc_tx_fail.inc`.
@@ -143,6 +143,8 @@ The fast selection alone intentionally has no `uart_write` label. Both
 contract automatically. The +2 B/+30 T/+2 B stack tradeoff on compatible
 A-input writes, against the earlier 75 B core, buys a single shared algorithm
 with a zero-overhead Classic L entry. Read costs remain 60/103 T-states empty/byte.
+The optional `uart_read_block` uses two temporary stack bytes while
+polling. See the [block timing measurements](design.md#block-and-ring-costs).
 
 For z88dk, pass `-I <UartZX>/src` for nested includes, including the compatible
 divMMC core. Use consumer-owned SECTION/PUBLIC/EXTERN declarations; shared
@@ -190,13 +192,16 @@ that defines it and resolved at link time. An assembly program that calls
 `uart_init`, `uart_read` and `uart_write` links the core and its state, and
 no more (`tests/test_z88dk_lib.py`).
 
-The 134-byte `ring256.inc` includes the six original leaves (`_init`, `_used`,
-`_free`, `_push`, `_pop` and `_drain`). Add `ring256_read.inc` for batch
-copies. When selecting individual leaves for Next IM2, combine `_init` and
-`_free` with either `_pop` (42 B total) or `_used` and `_read` (60 B total).
+The 119-byte `ring256.inc` includes six leaves (`_init`, `_used`, `_free`,
+`_push`, `_pop` and `_drain`). Add `ring256_read.inc` for batch copies.
+For Next IM2 the common ring leaves are `_init` with either `_pop` (31 B
+total) or `_read` (55 B total). Both drains compute free space directly.
 Reserve an aligned RAM page and the three bytes in `ring256_vars.inc`.
 `uart_ring_read` copies up to B bytes into HL, returns the count in A and
 advances HL. B=0 copies nothing here. For `uart_read_block_now` it means 256.
+The reader snapshots the count, copies one or two spans with `LDIR` (21 T
+per byte plus setup), then publishes the tail. An interrupt producer can
+append bytes during a copy but cannot reuse any of its slots until it ends.
 
 ## Classic fast contract and failure ownership
 
@@ -450,11 +455,10 @@ The driver does not own a ring or call application code. A generic block
 send does not receive while sending; a faster sender changes the time budget
 but does not remove this obligation. Count the interval through the first
 subsequent RX data read. In the model at 2 Mbaud and 28 MHz, with the
-first RX byte at T=0 and empty FIFOs, a fast write of 574 bytes overflows
-between the last OUT and RET. At 115200 baud and 3.5 MHz a generic
-575-byte send returns with no loss, but the next RX call is already too
-late. With 128 bytes pending, even a 512-byte send overflows. There is no
-fixed safe TX chunk size.
+first RX byte at T=0 and empty FIFOs, a fast write of 574 bytes returns
+with RX full. The next RX call is already too late. The same happens with
+a generic 575-byte send at 115200 baud and 3.5 MHz. With 128 bytes pending,
+even a 512-byte send overflows. There is no fixed safe TX chunk size.
 
 For initial RX occupancy R, baud b, CPU frequency f and a receive-free
 interval T in CPU T-states, require
@@ -487,7 +491,7 @@ RX bytes and a 512-byte send at:
 | 115200 / 28 MHz | 2431 |
 | 2000000 / 28 MHz | 140 |
 
-At 2 Mbaud/28 MHz, use the optional `uart_read_block` (~73 T/byte while
+At 2 Mbaud/28 MHz, use the optional `uart_read_block` (61 T/byte while
 data is queued) or an equally measured application drain: the guarded
 single-byte read plus bookkeeping is too slow. This test uses no competing
 ISR, physical wait states or full application ring. It demonstrates a
@@ -502,13 +506,13 @@ An existing error prevents all port reads. A new error is latched before the
 driver consumes the affected sample's data. The driver preserves E and IFF.
 
 With one queued byte, room for two and no further arrivals, this call takes
-150 T-states in the Z80 model. The gap-tolerant `uart_read_block` takes 5586
+150 T-states in the Z80 model. The gap-tolerant `uart_read_block` takes 5605
 while polling for a second byte. An initially empty FIFO costs 86 and 66 T
-respectively. A full, already queued 256-byte block takes 16434 and 18736 T,
+respectively. A full, already queued 256-byte block takes 16434 and 15683 T,
 excluding interrupts and hardware wait states.
 
 At 28 MHz and 2 Mbaud the budget is 140 T per simultaneous RX/TX byte pair.
-`uart_read_block_now` and `uart_write_block_fast` use 64 + 70 T in their
+`uart_read_block_now` and `uart_write_block_fast` use 64 + 60 T in their
 steady loops. Calls, setup, waits and processing all use the remaining time.
 In `test_fast_duplex_with_pending_input`, 480 B were queued before 32 KiB of
 new input and 32 KiB of output. Draining up to 128 B before each 128 B send
@@ -555,7 +559,7 @@ with a budget of 128, TX idle and a batch copy via `uart_ring_read` preserves
 all bytes. A slower consumer needs pacing or negotiated flow control.
 
 For [Hardware IM2](../examples/next_im2_rx.inc), set up the interrupt vector
-as described in [the ISR header](../src/next_im2_ring.inc). Reserve 24 B of
+as described in [the ISR header](../src/next_im2_ring.inc). Reserve 22 B of
 stack for the ISR including the interrupted PC. Under DI initialise the
 ring, then call `game_im2_service` to arm RX available. In normal operation
 only the ISR drains RX. Consume data with `uart_ring_read` in the main loop

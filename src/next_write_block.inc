@@ -7,12 +7,10 @@
 ;                    the same checks: every byte follows a not-full status
 ;                    read that keeps the receive errors, a full FIFO gets the
 ;                    wait of uart_write, and a failed write stops it. Also
-;                    destroys DE. 70 T-states a byte while the TX FIFO has
-;                    room, against 183 with send.inc, counted without the
-;                    wait states a Next adds at 28 MHz. On those counts it
-;                    outruns 2000000 baud at 28 MHz, where 183 does not.
-;                    Like uart_write_block
-;                    it reads no input while it sends (see send.inc).
+;                    destroys DE. When TX has room, 60 T per byte plus 14 T
+;                    per span of up to 256 and 88 T setup/return, without the
+;                    wait states a Next adds at 28 MHz. The generic loop in
+;                    send.inc takes 183 T/byte. Neither loop services RX.
 
 uart_write_block_fast:
     ld a, b
@@ -21,8 +19,10 @@ uart_write_block_fast:
     ld a, (uart_tx_failed)
     add a, 0xFF                 ; CF=1 after a failed write: send nothing
     ret c
+    ld e, c                     ; first span, 0 means 256 bytes
+    dec bc
     ld d, b
-    ld e, c                     ; DE = bytes left
+    inc d                       ; ceil(length / 256), 0 means 256 spans
     ld bc, UART_TX
 uart_write_block_fast_byte:
     in a, (c)
@@ -32,10 +32,11 @@ uart_write_block_fast_send:
     inc b                       ; OUTI decrements B before addressing UART_TX
     outi                        ; send (HL), advance HL, restore BC = UART_TX
 uart_write_block_fast_sent:
-    dec de
-    ld a, d
-    or e                        ; CF=0
+    dec e
     jp nz, uart_write_block_fast_byte
+    dec d
+    jp nz, uart_write_block_fast_byte
+    xor a                       ; OUTI does not guarantee CF=0
 uart_write_block_fast_done:
     ld b, d
     ld c, e
@@ -47,6 +48,11 @@ uart_write_block_fast_status:
     jr z, uart_write_block_fast_send
     ld a, (hl)
     call uart_write             ; waits for room, or fails and latches
-    jr c, uart_write_block_fast_done
+    jr c, uart_write_block_fast_failed
     inc hl                      ; scalar uart_write preserves HL
     jr uart_write_block_fast_sent
+uart_write_block_fast_failed:
+    dec d                       ; restore exact bytes left, preserving CF
+    dec e
+    inc de
+    jr uart_write_block_fast_done

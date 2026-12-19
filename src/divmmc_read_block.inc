@@ -10,23 +10,24 @@ uart_read_block:
     in a, (c)
     add a, a
     ret nc                      ; nothing waiting
+    push de                     ; keep remaining room while D selects data
+    ld d, UART_DATA_REG
 uart_read_block_byte:
     dec b
-    ld a, UART_DATA_REG
-    out (c), a
+    out (c), d
     inc b
-    ini                         ; store, HL+1, B back to ZXUNO_ADDR. RTS drops
-                                ; here: the ESP sends the next byte
-    inc a                       ; UART_STAT_REG = UART_DATA_REG + 1
+    ini                         ; store, HL+1, B back to ZXUNO_ADDR, release RTS
+    pop de
+    ld a, UART_STAT_REG
     out (c), a
     inc b
     dec d
     scf                         ; INI leaves CF undefined on real hardware
     ret z                       ; buffer full, CF=1
-    ld e, UART_IDLE_POLLS
+    push de
+    ld de, UART_DATA_REG * 256 + UART_IDLE_POLLS
 uart_read_block_poll:
-    ; Four samples per round keep the wait between a byte arriving and its
-    ; read short: with flow control that wait is the cost of each byte.
+    ; Keep the selector ready so RTS drops 43 T after a positive sample.
     in a, (c)
     jp m, uart_read_block_byte
     in a, (c)
@@ -37,5 +38,6 @@ uart_read_block_poll:
     jp m, uart_read_block_byte
     dec e
     jr nz, uart_read_block_poll
+    pop de
     or a                        ; IN preserves the carry from the last byte
     ret

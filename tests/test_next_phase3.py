@@ -152,7 +152,7 @@ class NextPhase3(unittest.TestCase):
                                "next_ring256_fast.inc", "next_im2_ring.inc"),
              ("next_vars.inc", "ring256_vars.inc"),
              ("uart_init", "uart_ring_init", "uart_im2_enable", "uart_im2_disable", "uart_im2_rx_isr"),
-             CORE["next"] + 30 + 134 + 72 + 91),
+             CORE["next"] + 30 + 119 + 58 + 91),
         )
         for name, code_parts, var_parts, pubs, expected_code in cases:
             with self.subTest(leaf=name), tempfile.TemporaryDirectory() as tmp:
@@ -252,18 +252,21 @@ class NextPhase3(unittest.TestCase):
     def test_im2_isr_stack_use(self):
         parts = ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
                  "next_ring256_fast.inc", "next_im2_ring.inc", "next_vars.inc", "ring256_vars.inc")
-        for name, feed, depth in (("bytes", b"abc", 18), ("framing error", [0x41, None, 0x42], 22)):
-            with self.subTest(name):
+        for head, feed, depth in ((0, b"abc", 14), (0, [None], 18),
+                                  (255, b"abc", 16), (255, [0x41, None, 0x42], 20)):
+            with self.subTest(head=head, feed=feed):
                 uart = NextIm2Uart()
                 d = Driver(parts, uart)
                 d.call("uart_init")
                 d.call("uart_ring_init", a=RING_PAGE)
+                d.m.memory[d.symbols["uart_ring_head"]] = head
+                d.m.memory[d.symbols["uart_ring_tail"]] = head
                 uart.feed(feed)
                 d.elapsed += 100_000
                 d.m.memory[STACK - 64 : STACK] = bytes([0xA5]) * 64
                 d.call("uart_im2_rx_isr", iff1=False, iff2=False)
                 used = STACK - next(a for a in range(STACK - 64, STACK) if d.m.memory[a] != 0xA5)
-                # Below the interrupted PC, which the interrupt itself pushed: 24 bytes in all.
+                # Below the interrupted PC, which the interrupt itself pushed: 22 bytes at most.
                 self.assertEqual(used, depth)
 
     def test_im2_enable_disable_and_isr_drain_wrap_ack_and_backpressure(self):
@@ -339,7 +342,7 @@ class NextPhase3(unittest.TestCase):
 
     def test_game_im2_consumer_rearms_only_when_masked(self):
         parts = ("next_core.inc", "next_flush.inc", "next_read_block_now.inc", "ring256_init.inc",
-                 "ring256_free.inc", "ring256_used.inc", "ring256_read.inc",
+                 "ring256_read.inc",
                  "next_ring256_fast.inc", "next_im2_ring.inc", ROOT / "examples/next_im2_rx.inc",
                  "next_vars.inc", "ring256_vars.inc")
         with tempfile.TemporaryDirectory() as folder:

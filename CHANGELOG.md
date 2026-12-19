@@ -30,7 +30,7 @@ from its first release.
   sources in `bindings/z88dk/lib/`): build the list into a library once and
   link it with `-l`. A C program that calls `uartzx_init`, `uartzx_write` and
   `uartzx_read` (`zsdcc`) grows by `88 B` on divMMC, `227 B` on Next and
-  `358 B` on AY, against `564 B`, `1466 B` and `929 B` with the single
+  `358 B` on AY, against `569 B`, `1472 B` and `928 B` with the single
   objects. The libraries also serve assembly programs built with
   `z88dk-z80asm`.
 - `z88dk` C bindings for the AY backend (`uartzx_ay.lst`, `uartzx_ay.asm`),
@@ -46,9 +46,10 @@ from its first release.
 - Each routine of the 256-byte ring as a leaf of its own
   (`src/ring256_init.inc`, `_used`, `_free`, `_push`, `_pop`, `_drain`);
   `ring256.inc` still includes them all. The Next IM2 receiver now needs
-  `42 B` of ring code with a single-byte consumer, or `60 B` with batch reads.
-- `uart_ring_read` (`src/ring256_read.inc`, `30 B`) and `uartzx_ring_read()`:
-  copy up to `B` queued bytes out of the ring in one call, `37 T` a byte.
+  `31 B` of common ring code with a single-byte consumer or `55 B` with batch reads.
+- `uart_ring_read` (`src/ring256_read.inc`, `44 B`) and `uartzx_ring_read()`
+  copy up to 255 queued bytes with one or two `LDIR` spans at 21 T per
+  byte plus setup. The consumer publishes its tail after both spans.
 - Optional Next divisor tables for 19200, 38400, 460800 and 921600 baud
   (`src/next_baud_<rate>.inc`, `16 B` each): nearest divisors for the eight
   video timings, worst rate error −0.69 % at 460800 and −1.36 % at 921600.
@@ -60,7 +61,7 @@ from its first release.
   `uartzx_baud_576000`. Not yet validated on hardware.
 - Tests for the above, and three new pins: the exact bytes
   `uart_dma_read_block` writes to the `zxnDMA` port, the stack the IM2 ISR
-  uses (`24 B` at most, the interrupted PC included; now stated in its
+  uses (`22 B` at most, the interrupted PC included; now stated in its
   header), and the ring on the AY backend.
 - A dated survey of other published Spectrum UART drivers in
   [docs/external-comparisons.md](docs/external-comparisons.md#7-survey-of-other-published-drivers-2026-12-07),
@@ -87,10 +88,20 @@ from its first release.
   formats the ESP rate once at startup. Rebuild with the updated
   `next_vars.inc` or z88dk library. [Custom state layouts](docs/integration.md#next-compatible-adapter)
   need one extra writable byte, `uart_timing_cache: defb 0`.
-- Next `uart_read_block_now` and `uart_write_block_fast` use 64 and 70 T per
-  byte in steady state, down from 66 and 72 T before hardware waits. Each
-  routine costs one extra byte. A regression exercises 32 KiB per direction
-  at 2 Mbaud with 480 B already queued in RX.
+- divMMC / ZX-Uno `uart_read_block` releases RTS 43 T after a positive
+  poll. With modelled frame delays of 308–312 T a 256-byte call takes
+  90,689 T, down from 96,785 T. The routine adds 6 B of code and uses 2 B
+  of stack. Filling a one-byte buffer costs 24 T more.
+- Next `uart_read_block` drains queued bytes at 61 T per byte, down from
+  73 T, for 11 B more code. `uart_read_block_now` takes 64 T per byte
+  (previously 66 T, +1 B). Fast TX takes 60 T per byte with room in the
+  FIFO (previously 72 T, +11 B), plus setup and 14 T per 256-byte span.
+  A regression exercises 32 KiB per direction at 2 Mbaud with 480 B already
+  queued in RX. These CPU timings exclude hardware waits.
+- The [common RX ring](docs/design.md#block-and-ring-costs) shrinks from 134 to 119 B and Next's fast drain from
+  72 to 58 B. Neither drain needs `ring256_free.inc`. Push and pop take
+  96 T each on success. Tests cover interrupts during copies, full and
+  wrapped rings, and RX errors at the page boundary.
 - Smaller C boolean returns save one byte per linked wrapper. Both library
   and whole-object tests now cover divMMC and Next with `new`, `sdcc_iy`
   and `sdcc_ix`.
@@ -109,7 +120,7 @@ from its first release.
   timing and register contract are unchanged.
 - The single objects `uartzx_next.asm` and `uartzx_divmmc.asm` are now made
   of the library modules and include every one of them, the new tables and
-  ring routines too: the same C program is `96 B` larger on Next and `47 B`
+  ring routines too: the same C program is `102 B` larger on Next and `52 B`
   larger on divMMC than with 1.0.0. Link the library to avoid it.
 - The bindings export the assembly names (`uart_*`, `UART_*`, `NEXTREG_*`)
   as public symbols; 1.0.0 exported only `_uartzx_*`.

@@ -6,8 +6,8 @@ Gemeinsame Z80-Assembler-UART-Treiber für ESP-Wi-Fi-Module und `z88dk`-C-Bindin
 
 | Backend | Hardware & Baudrate | Minimaler Kern | Voll kompatibel | Status-RAM | Bisherige Testergebnisse |
 |---|---|---:|---:|---:|---|
-| **divMMC / ZX-Uno** | `#FC3B`/`#FD3B` (divTIESUS, ZX-Uno), fest `115200` | `77 B` | `156 B` | `1 B` | Realer divTIESUS bei 3,5 MHz · [Dauerduplex](docs/divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12) `9,654 kB/s` je Richtung (`+16,30%`) |
-| **ZX Spectrum Next** | Interne UART `#133B`–`#163B`, `115200`–`2000000` | `201 B` | `346 B` | `3 B` | Realer Next (`Core 3.02.04`, `2 Mbaud`): `44/44`-Suite, `5 min` Duplex, `80,0 KiB/s` Ring, `zxnDMA` RX, `47,06 KiB/s` IM2 |
+| **divMMC / ZX-Uno** | `#FC3B`/`#FD3B` (divTIESUS, ZX-Uno), fest `115200` | `77 B` | `162 B` | `1 B` | Realer divTIESUS bei 3,5 MHz · [Dauerduplex](docs/divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12) `9,654 kB/s` je Richtung (`+16,30%`) |
+| **ZX Spectrum Next** | Interne UART `#133B`–`#163B`, `115200`–`2000000` | `201 B` | `357 B` | `3 B` | Realer Next (`Core 3.02.04`, `2 Mbaud`): `44/44`-Suite, `5 min` Duplex, `80,0 KiB/s` Ring, `zxnDMA` RX, `47,06 KiB/s` IM2 |
 | **AY-3-8912** | Bit-banged Port A, fest `9600` (`48K`/`128K`) | `332 B` | `435 B` | `3 B` | Bit-/Frame-exakte Emulation (`48K`, `128K`, ±2,5 % Drift); Hardware-Test offen |
 
 ---
@@ -18,9 +18,9 @@ Gemeinsame Z80-Assembler-UART-Treiber für ESP-Wi-Fi-Module und `z88dk`-C-Bindin
 |---|---|---|---|
 | **C-Programm (`z88dk`: `sccz80`, `sdcc_iy`, `sdcc_ix`)** | [uartzx.h](bindings/z88dk/uartzx.h) + die Bibliothek aus [uartzx_next.lst](bindings/z88dk/uartzx_next.lst), [uartzx_divmmc.lst](bindings/z88dk/uartzx_divmmc.lst) oder [uartzx_ay.lst](bindings/z88dk/uartzx_ay.lst) | Ab `+88 B` (divMMC), `+227 B` (Next), `+358 B` (AY) | Der Linker nimmt nur, was das Programm aufruft (Werte: `init` + `read` + `write`, `zsdcc`); gesamte UART-Logik bleibt in Z80-ASM; siehe [z88dk C-Bindings](bindings/z88dk/README.md) |
 | **ASM, der sich selbst zuschneidet (`sjasmplus`)** | `src/<backend>_auto.inc` + `src/<backend>_vars.inc` | Kern + referenzierte Module | `IFUSED` assembliert ein optionales Modul nur, wenn das Programm dessen Einsprungpunkt referenziert; dieselben Bytes wie bei Auswahl von Hand |
-| **Portabler ASM über Backends** | `src/<backend>.inc` + `src/send.inc` + `src/<backend>_vars.inc` | `180–459 B` + `1–3 B` | Identische Einsprungpunkte für divMMC, Next, AY |
-| **Next Massentransfer (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_vars.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + `next_read_block_now.inc` + RX per `next_dma_block.inc` oder per `ring256_init.inc` + `ring256_free.inc` + `ring256_used.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `ring256_vars.inc` | `+265 B` (DMA) oder `+292 B` + `3 B` + `256 B` Ring | Über die CPU senden. Die nach DMA verbleibenden Bytes mit `uart_read_block_now` oder den Ringpuffer mit `uart_ring_read` lesen. |
-| **Asynchroner Empfang auf dem Next mit IM2 (`core >= 3.02.00`)** | `next_core.inc` + `next_vars.inc` + `next_read_block_now.inc` + `ring256_init.inc` + `ring256_free.inc` + `ring256_used.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` + `next_im2_rx.inc` | `+307 B` + `3 B` + `256 B` Ring | Bei aktiviertem RX liest nur die ISR aus dem FIFO. Nach jedem `uart_ring_read`, auch bei leerem Ring, [`game_im2_service` unter DI](examples/next_im2_rx.inc) aufrufen, um Rahmenfehler zu erkennen und RX bei Bedarf wieder zu aktivieren. |
+| **Portabler ASM über Backends** | `src/<backend>.inc` + `src/send.inc` + `src/<backend>_vars.inc` | `186–459 B` + `1–3 B` | Identische Einsprungpunkte für divMMC, Next, AY |
+| **Next Massentransfer (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_vars.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + `next_read_block_now.inc` + RX per `next_dma_block.inc` oder per `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `ring256_vars.inc` | `+275 B` (DMA) oder `+283 B` + `3 B` + `256 B` Ring | Über die CPU senden. Die nach DMA verbleibenden Bytes mit `uart_read_block_now` oder den Ringpuffer mit `uart_ring_read` lesen. |
+| **Asynchroner Empfang auf dem Next mit IM2 (`core >= 3.02.00`)** | `next_core.inc` + `next_vars.inc` + `next_read_block_now.inc` + `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` + `next_im2_rx.inc` | `+288 B` + `3 B` + `256 B` Ring | Bei aktiviertem RX liest nur die ISR aus dem FIFO. Nach jedem `uart_ring_read`, auch bei leerem Ring, [`game_im2_service` unter DI](examples/next_im2_rx.inc) aufrufen, um Rahmenfehler zu erkennen und RX bei Bedarf wieder zu aktivieren. |
 | **Polling auf Next oder Classic** | `GAME_RING_DRAIN` + `GAME_TRY_WRITE` + `game_frame_loop.inc` | `+29 B` | Ein Aufruf pro Bild reicht nur für vereinzelte Nachrichten. Bei 2 Mbaud RX auch zwischen den Bildern bedienen oder RTS/CTS aushandeln. Siehe [Polling-Beispiel](examples/game_frame_loop.inc). |
 | **Classic mit knappem RAM oder Duplex** | `divmmc_fast_open.inc` + App-Fehlerhandler (`examples/classic_uart.inc`), plus `divmmc_try_write_fast.inc` für Duplex | `88 B` + `1 B` (`+25 B` Duplex) | [Standard](examples/divmmc_duplex.inc) (`63 B`). [Schneller Dauerduplexbetrieb](examples/divmmc_duplex_shared.inc) (`157 B`). |
 | **AY ohne Musik-/Rauschstörung** | `ay_init_keep_mixer.inc` vor `ay_core.inc` | `+43 B` | Bewahrt PSG-Mixer-Bits außerhalb von Port A |
@@ -181,15 +181,15 @@ Jedes optionale Modul kostet die aufgeführten Code-Bytes und **0 B** zusätzlic
 | `divmmc_try_write_fast.inc` / `uart_try_write_fast` | `25 B` | — | — | Nicht-blockierender TX-Versuch + RX-Hinweis |
 | `<backend>_ready.inc` / `uart_ready` | `12 B` | `19 B` | `11 B` | Nicht-destruktive RX-Prüfung |
 | `<backend>_flush.inc` / `uart_flush` | `12 B` | `51 B` | `38 B` | Vollständiges Leeren + RX-Fehlerbereinigung |
-| `<backend>_read_block.inc` / `uart_read_block` | `55 B` | `44 B` | `11 B` | Begrenztes Block-Lesen |
+| `<backend>_read_block.inc` / `uart_read_block` | `61 B` | `55 B` | `11 B` | Begrenztes Block-Lesen |
 | `send.inc` (`send_string` `10 B` + `send_block` `14 B`) | `24 B` | `24 B` | `24 B` | Portabler String- und Block-Versand |
-| `ring256.inc` + `ring256_vars.inc` | `134 B + 3 B` | `134 B + 3 B` | `134 B + 3 B` | Nicht-blockierender 255-Byte-Ring; jede Routine ist auch ein Einzelmodul: `ring256_init.inc` `11 B`, `_used` `9 B`, `_free` `10 B`, `_push` `25 B`, `_pop` `21 B`, `_drain` `58 B` (braucht `_free`) |
-| `ring256_read.inc` / `uart_ring_read` | `30 B` | `30 B` | `30 B` | Kopiert bis zu `B` wartende Bytes in einem Aufruf aus dem Ring (`37 T/Byte`; braucht `ring256_used.inc`) |
-| `next_ring256_fast.inc` / `uart_ring_drain_fast` | — | `72 B` | — | Schneller Blocktransfer FIFO -> Ring |
+| `ring256.inc` + `ring256_vars.inc` | `119 B + 3 B` | `119 B + 3 B` | `119 B + 3 B` | Nicht-blockierender 255-Byte-Ring; jede Routine ist auch ein Einzelmodul: `ring256_init.inc` `11 B`, `_used` `9 B`, `_free` `10 B`, `_push` `20 B`, `_pop` `20 B`, `_drain` `49 B` |
+| `ring256_read.inc` / `uart_ring_read` | `44 B` | `44 B` | `44 B` | Kopiert bis zu `B` wartende Bytes in einem Aufruf aus dem Ring (`21 T/Byte`) |
+| `next_ring256_fast.inc` / `uart_ring_drain_fast` | — | `58 B` | — | Schneller Blocktransfer FIFO -> Ring |
 | `next_dma_block.inc` / `uart_dma_read_block` | — | `105 B` | — | `zxnDMA`-RX-Bursts (`384 B` bei `RX_NEAR_FULL`; nur RX) |
 | `next_im2_ring.inc` / `uart_im2_*` | — | `91 B` | — | Hardware-IM2-UART0-RX-ISR mit Early-RETI (`Core >= 3.02.00`) |
 | `next_read_block_now.inc` / `uart_read_block_now` | — | `30 B` | — | Leert bis zu `B` Bytes, kehrt bei leerem FIFO zurück |
-| `next_write_block.inc` / `uart_write_block_fast` | — | `50 B` | — | Schneller CPU-Block-TX (`70 T/Byte` ohne Next-Waitstates) |
+| `next_write_block.inc` / `uart_write_block_fast` | — | `60 B` | — | Schneller CPU-Block-TX (`60 T/Byte` ohne Next-Waitstates) |
 | `next_try_write.inc` / `uart_try_write` | — | `32 B` | — | Nicht-blockierender Einzel-TX-Versuch |
 | `next_flush_budget.inc` / `uart_flush_budget` | — | `51 B` | — | Durch Abtastbudget begrenztes Flush |
 | `next_tx_idle.inc` / `uart_tx_idle` | — | `20 B` | — | Prüft Abschluss des TX-Schieberegisters |
@@ -205,8 +205,8 @@ Jedes optionale Modul kostet die aufgeführten Code-Bytes und **0 B** zusätzlic
 |---|---:|---:|---:|
 | Minimaler kompatibler Kern | `77 + 1 B` | `201 + 3 B` | `332 + 3 B` |
 | Next-Kern ohne blockierendes Schreiben (`next_core_try.inc` + `next_try_write.inc`) | — | `175 + 3 B` | — |
-| Voll kompatibel (`<backend>.inc`) | `156 + 1 B` | `346 + 3 B` | `435 + 3 B` |
-| Voll + `send.inc` + alle optionalen Module/Tabellen | `205 + 1 B` | `777 + 3 B` (Polling-Kern) | `585 + 3 B` |
+| Voll kompatibel (`<backend>.inc`) | `162 + 1 B` | `357 + 3 B` | `435 + 3 B` |
+| Voll + `send.inc` + alle optionalen Module/Tabellen | `211 + 1 B` | `798 + 3 B` (Polling-Kern) | `585 + 3 B` |
 
 ### Verträge und Hardware-Grenzen
 

@@ -791,7 +791,7 @@ class Next(unittest.TestCase):
         took = d.call("uart_read_block", hl=BUFFER, b=0)
         self.assertEqual((d.carry, d.m.hl, d.m.d), (True, BUFFER + 256, 0))
         self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 256]), data[:256])
-        self.assertLess(took / 256, 74)
+        self.assertEqual(took, 61 * 256 + 67)
         d.call("uart_read_block", hl=BUFFER, b=64)
         self.assertEqual((d.carry, d.m.hl), (False, BUFFER + 44))
         self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 44]), data[256:])
@@ -906,7 +906,7 @@ class Next(unittest.TestCase):
             ("uart_write_block", 140, 391, False, False),
             ("uart_write_block", 140, 392, True, True),
             ("uart_write_block_fast", 140, 573, False, False),
-            ("uart_write_block_fast", 140, 574, True, True),
+            ("uart_write_block_fast", 140, 574, False, True),
             ("uart_write_block_fast", 140, 575, True, True),
         ):
             with self.subTest(routine=routine, byte=byte, length=length):
@@ -978,7 +978,7 @@ class Next(unittest.TestCase):
 
     def test_servicing_rx_between_sends_preserves_pending_input(self):
         # 115200 at 3.5/28 MHz, 9600 at 3.5 MHz, and 2 Mbaud at 28 MHz.
-        # The latter needs block RX (~73 T/byte); the per-byte guarded read
+        # The latter needs block RX (61 T/byte); the per-byte guarded read
         # plus consumer bookkeeping cannot sustain a 140 T/byte input stream.
         for byte in (304, 2431, 3646, 140):
             for pending in (128, 480):
@@ -1068,14 +1068,29 @@ class Next(unittest.TestCase):
                 self.assertEqual(result, (True, accepted, length - accepted,
                                           data[:accepted], 1, 0, False))
 
+    def test_write_block_fast_initial_stall_preserves_full_length(self):
+        # Both zero counters represent 256. Even 0xFFFF must round-trip on CF.
+        uart = NextUart()
+        uart.tx_stuck = True
+        d = Driver(PARTS, uart)
+        for length in (1, 255, 256, 257, 512, 0xFF00, 0xFF01, 0xFFFF):
+            with self.subTest(length=length):
+                d.m.memory[d.symbols["uart_tx_failed"]] = 0
+                d.call("uart_write_block_fast", hl=BUFFER, bc=length)
+                self.assertEqual((d.carry, d.m.hl, d.m.bc, d.byte("uart_tx_failed")),
+                                 (True, BUFFER, length, 1))
+        self.assertEqual((uart.sent, uart.errors), (b"", []))
+
     def test_write_block_fast_cost(self):
         def fast_line(uart, d):  # the FIFO never fills: the loop alone
             uart.byte = 50
 
         _, slow, _ = self.block_send("uart_write_block", 1024, fast_line)
-        _, fast, _ = self.block_send("uart_write_block_fast", 1024, fast_line)
         self.assertEqual(slow // 1024, 183)
-        self.assertEqual(fast // 1024, 70)
+        for length in (1, 64, 255, 256, 257, 1024):
+            result, fast, _ = self.block_send("uart_write_block_fast", length, fast_line)
+            self.assertEqual(result[:3], (False, length, 0))
+            self.assertEqual(fast, 60 * length + 14 * ((length + 255) // 256) + 88)
 
 
 if __name__ == "__main__":

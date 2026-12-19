@@ -11,6 +11,7 @@ from pathlib import Path
 
 from harness import ORG, ROOT, STACK, Driver, assemble, sjasmplus, source, z80asm
 from test_divmmc import FRAME, ZxUnoUart
+from test_modularity import COMPLETE, CORE
 
 EXAMPLE = ROOT / "examples/classic_uart.inc"
 EFFECTS = """
@@ -299,6 +300,33 @@ class Classic(unittest.TestCase):
             self.assertTrue(d.m.f & 0x40)  # Z identifies a latched failure.
             self.assertEqual((d.byte("_uart_tx_failed"), d.state_reads, d.failures), (state, 1, 0))
 
+    def test_read_block_releases_cts_at_nominal_and_divtiesus_rates(self):
+        uart = ClassicUart()
+        d = Driver(("divmmc_core.inc", "divmmc_read_block.inc", "divmmc_vars.inc"), uart)
+        uart.stack = lambda: d.m.sp
+        data = bytes(range(256))
+        buf = 0xC0FF
+        for ticks in (FRAME, 308, 309, 310, 311, 312):
+            with self.subTest(ticks=ticks):
+                d.elapsed += ticks
+                uart.stacks.clear()
+                uart.rx_delays = iter([ticks - FRAME] * 256)
+                uart.feed(data)
+                d.m.memory[buf - 1] = d.m.memory[buf + 256] = 0xA5
+                took = d.call("uart_read_block", hl=buf, b=0)
+                self.assertEqual((took, d.carry, d.m.hl, d.m.d), (90689, True, buf + 256, 0))
+                self.assertEqual(bytes(d.m.memory[buf - 1:buf + 257]), b"\xA5" + data + b"\xA5")
+                self.assertEqual((min(uart.stacks), d.m.sp, uart.reg, uart.errors),
+                                 (STACK - 2, STACK + 2, 0xC7, []))
+
+        # A partial return restores the saved capacity after all 8 x 4 idle polls.
+        d.elapsed += 312
+        uart.status_reads = 0
+        uart.feed(b"Z")
+        d.call("uart_read_block", hl=buf, b=2)
+        self.assertEqual((uart.status_reads, d.m.memory[buf], d.m.hl), (33, ord("Z"), buf + 1))
+        self.assertEqual((d.carry, d.m.d, d.m.sp, uart.errors), (False, 1, STACK + 2, []))
+
     def test_duplex_full_length_streams(self):
         # The old loop missed TX readiness at 308 T despite passing at nominal 304 T.
         for example in self.duplex_images:
@@ -505,7 +533,7 @@ class Classic(unittest.TestCase):
         for parts, size in ((["divmmc_fast.inc", "divmmc_tx_fail.inc"], 68),
                             # Left open, the core runs into the destination: no jump.
                             (["divmmc_fast_open.inc", "divmmc_tx_fail.inc"], 65),
-                            (["divmmc_core.inc"], 77), (["divmmc.inc"], 156)):
+                            (["divmmc_core.inc"], CORE["divmmc"]), (["divmmc.inc"], COMPLETE["divmmc"])):
             with self.subTest(parts=parts), tempfile.TemporaryDirectory() as folder:
                 tmp = Path(folder)
                 includes = [source(p) for p in parts + ["divmmc_vars.inc"]]

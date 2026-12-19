@@ -30,9 +30,9 @@ A program that calls only `uartzx_init`, `uartzx_write` and `uartzx_read`
 
 | Backend | Library | Whole object | Saved |
 |---|---:|---:|---:|
-| divMMC / ZX-Uno | `+88 B` | `+564 B` | `476 B` |
-| ZX Spectrum Next | `+227 B` | `+1466 B` | `1239 B` |
-| AY-3-8912 | `+358 B` | `+929 B` | `571 B` |
+| divMMC / ZX-Uno | `+88 B` | `+569 B` | `481 B` |
+| ZX Spectrum Next | `+227 B` | `+1472 B` | `1245 B` |
+| AY-3-8912 | `+358 B` | `+928 B` | `570 B` |
 
 The library is plain `z80` code and also serves assembly programs built with
 `z88dk-z80asm`: reference `uart_init`, `uart_read`... as `EXTERN` and link
@@ -94,7 +94,7 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
   `uartzx_ring_drain(max_bytes)` drains up to `min(max_bytes, free)` bytes
   without blocking (Next uses `uart_ring_drain_fast`; divMMC and AY use `uart_ring_drain`).
   `uartzx_ring_read(buf, room)` copies up to `min(room, 255)` queued bytes in
-  one call (`37 T` a byte) and returns the count.
+  one call (`21 T` per byte plus setup) and returns the count.
 - **Next `zxnDMA` RX bursts (`uartzx_dma_read_block`):** transfers up to
   `384` RX bytes when `RX_NEAR_FULL` is set and no DMA audio/sprite user is
   active (hardware-verified on Next core `3.02.04`). Returns `0` below `384` B

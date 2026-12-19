@@ -8,11 +8,10 @@ uart_ring_pop:
     ld l, h                     ; L = tail
     ld a, (uart_ring_page)
     ld h, a                     ; HL = (page << 8) | tail
-    ld a, (hl)                  ; read payload before advancing tail
-    push af
+    ld h, (hl)                  ; read payload before advancing tail
     ld a, l
     inc a
     ld (uart_ring_tail), a
-    pop af
+    ld a, h
     scf
     ret

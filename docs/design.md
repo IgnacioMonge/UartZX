@@ -40,6 +40,31 @@ uses IX, IY or the alternate registers unless its header says so. divMMC and
 Next implement this contract in full. A bit-banged port cannot: the AY
 section lists its exceptions.
 
+## Block and ring costs
+
+Modelled Z80 T-states from entry through RET, compared with
+[`c70cf97`](https://github.com/IgnacioMonge/UartZX/commit/c70cf97a5322c2f3ed8c5094419ca01b18bf4bb1).
+Counts include setup and exclude interrupts, contention and Next wait states.
+
+| Backend | Call and starting conditions | Before | After | Reduction |
+|---|---|---:|---:|---:|
+| ZX / Next | `uart_ring_read`, 255 contiguous bytes | 9,586 | 5,492 | 42.7% |
+| ZX / Next | `uart_ring_read`, 255 bytes across wrap | 9,586 | 5,524 | 42.4% |
+| ZX | `uart_ring_drain`, budget 128, empty | 321 | 218 | 32.1% |
+| ZX | `uart_ring_drain`, budget 128, one held byte | 554 | 391 | 29.4% |
+| ZX | `uart_read_block`, 256 bytes, 304 T between release and arrival | 91,175 | 90,689 | 0.5% |
+| ZX | `uart_read_block`, 256 bytes, 308–312 T between release and arrival | 96,785 | 90,689 | 6.3% |
+| Next | `uart_ring_drain`, 255 bytes queued | 57,841 | 42,459 | 26.6% |
+| Next | `uart_read_block`, 256 bytes queued | 18,736 | 15,683 | 16.3% |
+| Next | `uart_write_block_fast`, 64 bytes, empty TX FIFO | 4,554 | 3,942 | 13.4% |
+
+The ZX delay range comes from the [divTIESUS model sweep](divmmc-ab.md#why-the-304-t-model-overestimates-b).
+These are CPU costs. A saturated transmitter still has to wait for line
+capacity. On Next, with a 140 T byte time and empty FIFOs, a 1,024-byte
+send took 134,731 T versus 134,672 T before. With a continuously ready
+transmitter the same loop fell from 71,754 T to 61,584 T. A one-byte call
+on Next costs 7 T more for RX with one byte of room and 18 T more for fast TX.
+
 ## divMMC / ZX-Uno (2026-11-14)
 
 ### Hardware model
@@ -102,7 +127,7 @@ it does not apply to this hardware.
 
 ### Numbers
 
-- 157 bytes with its state byte, 181 with `send.inc` (the copied BridgeZXadv
+- 163 bytes with its state byte, 187 with `send.inc` (the copied BridgeZXadv
   driver was 195).
 - Compatible core: 77 code bytes; fast core with default failure destination:
   68, or 65 when `divmmc_fast_open.inc` runs into it without a jump. The fast
@@ -114,9 +139,12 @@ it does not apply to this hardware.
   bytes; sharing the L-input algorithm trades +2 code bytes/+30 T-states/+2
   stack bytes there for a Classic path with no integration overhead.
 - `uart_read`: 60 T-states empty, 103 with a byte (measured by the test).
-- `uart_read_block`: 356 T-states per byte in the model, which is the 304 of
-  the wire plus 52 from a byte arriving to its data read.
-- `uart_read_block` is new code.
+- `uart_read_block` keeps the data selector in D while polling. The read
+  releases RTS 43 T after a positive poll. At simulated frame delays of
+  304–312 T, successive reads are 355 T apart.
+  The routine adds 6 code bytes and two temporary stack bytes. A single
+  byte with room for one takes 164 T, up from 140 T. These measurements
+  exclude contention and interrupts.
 
 ### What adopting it changes in each application
 
@@ -177,7 +205,7 @@ Read from the Next core (`cores/zxnext/src/serial/uart.vhd`, `ports.txt`,
 | One-byte RX cache, peek with value | BridgeZXadv | Dropped | The FIFO keeps the byte; `uart_ready` is status only |
 | TX refuses while RX errors are latched | BridgeZXadv, NetChessZX (C layer) | Dropped | RX health does not decide whether a byte can be queued; the application can test `uart_rx_errors` |
 | Bounded TX wait with a failure latch | SpecTalkZX, BitStream | Taken, 4096 samples | Over ten byte times at 9600 baud and 28 MHz (the NetManZX sizing). 256 samples (BridgeZXadv, NetChessZX) are under one byte there |
-| RX moved into a ring during a TX wait | SpecTalkZX, BitStream | Application-owned | Driver remains ring-independent. A healthy TX wait is at most one byte time, but the full failure timeout is longer. Block sends leave RX unattended. At 2 Mbaud and 28 MHz in the model, 574 fast TX bytes overflow RX between the final OUT and RET. Even 128 bytes overflow with 480 already pending. Count time through the next data read. `integration.md` specifies occupancy/time budgets, tested RX service before sends, and application polling with RX service for stalled TX |
+| RX moved into a ring during a TX wait | SpecTalkZX, BitStream | Application-owned | Driver remains ring-independent. A healthy TX wait is at most one byte time, but the full failure timeout is longer. Block sends leave RX unattended. At 2 Mbaud and 28 MHz in the model, 574 fast TX bytes leave RX full at RET and overflow by the next RX call. Even 128 bytes overflow with 480 already pending. Count time through the next data read. `integration.md` specifies occupancy/time budgets, tested RX service before sends, and application polling with RX service for stalled TX |
 | Baud tables: 115200, 230400, 2000000 | BridgeZXadv | Taken | 115200 in the driver; every other rate is a 16-byte file an application includes only if it uses it |
 | Baud tables: 9600, 57600, 1152000 | NetManZX | Taken | Same |
 | Baud table: 576000 | None of the application drivers | Added | Same file layout; nearest divisors, covered by the same test |
@@ -197,7 +225,7 @@ Read from the Next core (`cores/zxnext/src/serial/uart.vhd`, `ports.txt`,
 | 50/60 Hz detection | NetChessZX | Left to the application | Timeout pacing, not a UART matter |
 | Read timeouts counted in frames | NetManZX | Left to the application | Depends on the ROM frame counter and the keyboard |
 | Hardware flow controls | NextSync configuration pattern | Optional `next_flow.inc` | 32 B, no state: change only ESP frame bit 5, restore UART selection and preserve IFF. Board/pin capability, ESP negotiation, deadlines and fallback stay in the caller; init keeps flow off |
-| Block send with the status test inline | none | Added as `uart_write_block_fast`, optional file `next_write_block.inc` | 70 T-states a byte against 183 through `send.inc`, which at 28 MHz cannot keep up with 2000000 baud. Both counts leave out the Next's wait states. Same checks: a not-full status read that keeps the receive errors before every byte, the wait of `uart_write` on a full FIFO, the failure latch. A test runs both senders through the same six cases and compares every result. External audit |
+| Block send with the status test inline | none | Added as `uart_write_block_fast`, optional file `next_write_block.inc` | 60 T-states a byte against 183 through `send.inc`, which at 28 MHz cannot keep up with 2000000 baud. Both counts leave out the Next's wait states. Same checks: a not-full status read that keeps the receive errors before every byte, the wait of `uart_write` on a full FIFO, the failure latch. A test runs both senders through the same six cases and compares every result. External audit |
 
 ### Numbers
 
@@ -208,9 +236,9 @@ a Next adds at 28 MHz.
 |---|---|---|---|---|
 | Read, nothing pending | 62 (40 raw) | 117 | 80 | 99 |
 | Read, byte returned | 96 (74 raw) | not counted | not counted | not counted |
-| Size | 349 bytes | 360 bytes | 239 bytes | 267 bytes |
+| Size | 360 bytes | 360 bytes | 239 bytes | 267 bytes |
 
-- The 349 bytes include the 115200 table, interrupt-state-preserving reset
+- The 360 bytes include the 115200 table, interrupt-state-preserving reset
   controls and three state bytes. The duplex core alone is 204 bytes including
   state. The pre-modularity total was 331 bytes.
   Each further rate adds 16. The 360 of BridgeZXadv include three tables.
@@ -229,12 +257,16 @@ a Next adds at 28 MHz.
   The tests do not show whether the ESP accepts the 3.57 % at 2000000 baud
   over HDMI: the UART model does not derive its byte time from the divisor.
 - `uart_write` takes 128 T-states when the FIFO has room.
-- `uart_read_block` stores a byte every 73 T-states while the FIFO has data.
-  At 2000000 baud and 28 MHz a byte arrives every 140 T-states.
+- `uart_read_block` keeps the status mask in E while bytes are queued
+  (61 T/byte). Only a gap needs the 96-sample idle counter. At 2000000 baud
+  and 28 MHz a byte arrives every 140 T-states.
 - `next_read_block_now.inc` adds 30 bytes and drains queued data in 64 T/byte.
-  `next_write_block.inc` adds 50 bytes. Each loop uses a 10 T conditional
-  absolute jump, saving 2 T per taken branch at a cost of 1 byte and 3 T
-  on the final branch. RAM, stack use and per-byte status checks are unchanged.
+  It returns on the first empty sample.
+- `next_write_block.inc` adds 60 bytes. The fast sender counts down the
+  low byte first, then whole 256-byte spans. With room in the FIFO and no
+  errors a nonempty call takes `60 × bytes + 14 × ceil(bytes / 256) + 88` T.
+  The setup pays off from three bytes. A full FIFO still uses `uart_write`
+  and a timeout returns the exact unsent length in BC.
 - `uart_init` saves the video timing in one byte. Values `0xF8..0xFF`
   represent modes 0..7, so zeroed RAM is distinct from mode 0. After init,
   `uart_set_baud` takes 163 T with a table base. `uart_set_divisor` takes

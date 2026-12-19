@@ -190,7 +190,7 @@ class Divmmc(unittest.TestCase):
         self.assertEqual((d.carry, d.m.hl, d.m.d), (True, BUFFER + 256, 0))
         self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 256]), data[:256])
         # Flow control paces the ESP: one frame per byte, plus the time from
-        # the byte arriving to its data read (about 52 T-states).
+        # the byte arriving to its data read (51 T-states here).
         self.assertLess(took / 256, FRAME + 54)
 
         # The next byte is still on the wire: an immediate call returns empty.

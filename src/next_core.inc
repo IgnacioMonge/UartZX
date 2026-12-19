@@ -70,7 +70,7 @@
 ;                    shows; returns at once when nothing is waiting or errors
 ;                    are latched. Out: HL = next free position, D = room
 ;                    left, CF=1 buffer full, CF=0 otherwise. Destroys A, BC,
-;                    E. About 73 T-states per byte while the FIFO has data.
+;                    E. 61 T-states per byte while the FIFO has data.
 ;   uart_esp_reset   Hold the ESP in reset for UART_RESET_FRAMES frames. The
 ;                    same NextReg bit resets the expansion bus: a device on it
 ;                    is reset too. Needs interrupts enabled on entry and
