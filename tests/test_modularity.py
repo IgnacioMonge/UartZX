@@ -14,12 +14,12 @@ from ay_model import AyUart
 BSS = 0xC000
 CORE = {"divmmc": 77, "next": 201, "ay": 332}
 NEXT_CORE_TRY = 143  # next_core.inc without the blocking writer
-COMPLETE = {"divmmc": 180, "next": 360, "ay": 435}
-ALL = {"divmmc": 229, "next": 834, "ay": 585}
+COMPLETE = {"divmmc": 167, "next": 359, "ay": 435}
+ALL = {"divmmc": 216, "next": 820, "ay": 585}
 STATE = {"divmmc": 1, "next": 3, "ay": 3}
 LEAVES = {
-    "divmmc": {"ready": 12, "flush": 12, "read_block": 79, "try_write_fast": 25},
-    "next": {"ready": 19, "flush": 51, "read_block": 58, "reset": 23,
+    "divmmc": {"ready": 12, "flush": 12, "read_block": 66, "try_write_fast": 25},
+    "next": {"ready": 19, "flush": 51, "read_block": 57, "reset": 23,
              "esp_reset": 31, "baud_9600": 16, "try_write": 32, "flush_budget": 51,
              "tx_idle": 20, "baud_khz": 32, "flow": 32, "read_block_now": 30},
     "ay": {"ready": 11, "flush": 38, "read_block": 11},
@@ -123,7 +123,7 @@ class Modularity(unittest.TestCase):
                 self.check_configuration("divmmc", ("divmmc_core.inc", "send_" + leaf + ".inc"), CORE["divmmc"] + cost)
         self.check_configuration("ay", ("ay_init_keep_mixer.inc", "ay_core.inc"), CORE["ay"] + 43)
         # The fast sender does not pull in the generic block/string sender.
-        self.check_configuration("next", ("next_core.inc", "next_write_block.inc"), CORE["next"] + 93)
+        self.check_configuration("next", ("next_core.inc", "next_write_block.inc"), CORE["next"] + 80)
 
     def test_next_core_try_drops_only_the_blocking_writer(self):
         # State first, so both cores address it alike.

@@ -33,7 +33,7 @@ from its first release.
   sources in `bindings/z88dk/lib/`): build the list into a library once and
   link it with `-l`. A C program that calls `uartzx_init`, `uartzx_write` and
   `uartzx_read` (`zsdcc`) grows by `88 B` on divMMC, `227 B` on Next and
-  `358 B` on AY, against `587 B`, `1508 B` and `928 B` with the single
+  `358 B` on AY, against `574 B`, `1494 B` and `928 B` with the single
   objects. The libraries also serve assembly programs built with
   `z88dk-z80asm`.
 - `z88dk` C bindings for the AY backend (`uartzx_ay.lst`, `uartzx_ay.asm`),
@@ -91,15 +91,16 @@ from its first release.
   formats the ESP rate once at startup. Rebuild with the updated
   `next_vars.inc` or z88dk library. [Custom state layouts](docs/integration.md#next-compatible-adapter)
   need one extra writable byte, `uart_timing_cache: defb 0`.
-- divMMC / ZX-Uno `uart_read_block` fills a one-byte buffer in 137 T
+- divMMC / ZX-Uno `uart_read_block` fills a one-byte buffer in 134 T
   without using the stack internally. At modelled frame delays of
-  308–312 T, a 256-byte call takes 90,684 T, down from 96,785 T. The
-  79 B routine uses two stack bytes while polling for another byte.
-- Next `uart_read_block` (58 B) fills a one-byte buffer in 110 T and
+  308–312 T, a 256-byte call takes 90,681 T, down from 96,785 T. The
+  66 B routine uses two stack bytes while polling for another byte.
+- Next `uart_read_block` (57 B) fills a one-byte buffer in 110 T and
   drains queued bytes at 61 T per byte, down from 73 T. `uart_read_block_now`
   takes 64 T per byte (previously 66 T, +1 B). `uart_write_block_fast`
-  (93 B) sends one byte in 144 T and loops in 117 T per pair with space
-  in the FIFO, checking status before each byte. Tests cover 65,535-byte
+  (80 B) sends one byte in 144 T and loops in 117 T per pair with space
+  in the FIFO, checking status before each byte. Empty sends without a
+  latched failure now take 47 T instead of 19 T. Tests cover 65,535-byte
   sends and 32 KiB per direction at 2 Mbaud with 480 B already queued in
   RX. [Modelled timings](docs/design.md#block-and-ring-costs) exclude
   hardware waits.
@@ -158,7 +159,10 @@ from its first release.
   fixed ZX clocks. Next baud examples use the actual video timing index
   even on HDMI.
 - The block-send regression now counts arrivals through RET and the next
-  RX attempt. A 574-byte fast send at 2 Mbaud can already lose input.
+  RX attempt. At 2 Mbaud and 28 MHz with empty FIFOs, the model leaves
+  only 3 T to spare after 574 fast TX bytes. At 575 bytes RX overflows.
+  The integration guide documents this boundary and the stack space
+  needed if the TX FIFO fills.
 - The [polling example](examples/game_frame_loop.inc) and integration guide
   now distinguish paced messages from continuous RX and separate polling
   from IM2. One drain per 50 Hz frame cannot handle 2 Mbaud without flow

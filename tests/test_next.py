@@ -775,7 +775,7 @@ class Next(unittest.TestCase):
         self.assertEqual((d.carry, self.uart.sent), (False, b"\x57"))
 
     def test_read_block_single_byte_full_or_idle(self):
-        for room, ticks, reads in ((1, 110, 2), (2, 5499, 98)):
+        for room, ticks, reads in ((1, 110, 2), (2, 5404, 98)):
             with self.subTest(room=room):
                 self.uart.feed(b"Q")
                 self.d.io = 0
@@ -916,7 +916,7 @@ class Next(unittest.TestCase):
             ("uart_write_block", 140, 391, False, False),
             ("uart_write_block", 140, 392, True, True),
             ("uart_write_block_fast", 140, 573, False, False),
-            ("uart_write_block_fast", 140, 574, False, True),
+            ("uart_write_block_fast", 140, 574, False, False),  # 3 T before overflow
             ("uart_write_block_fast", 140, 575, True, True),
         ):
             with self.subTest(routine=routine, byte=byte, length=length):
@@ -1066,8 +1066,18 @@ class Next(unittest.TestCase):
                 if name == "failure latched":
                     self.assertEqual(slow[:4] + slow[6:], (True, 0, 300, b"", True))
 
+    def test_write_block_fast_zero_length_with_latched_failure(self):
+        d = self.d
+        for failure in (1, 2, 0xFF):
+            d.m.memory[d.symbols["uart_tx_failed"]] = failure
+            took = d.call("uart_write_block_fast", hl=BUFFER, bc=0, f=1)
+            self.assertEqual((took, d.carry, d.m.bc, d.m.hl, d.io), (48, False, 0, BUFFER, 0))
+            d.call("uart_write_block_fast", hl=BUFFER, bc=256)
+            self.assertEqual((d.carry, d.m.bc, d.m.hl, d.io), (True, 256, BUFFER, 0))
+            self.assertEqual(d.byte("uart_tx_failed"), failure)
+
     def test_write_block_fast_latches_rx_errors_on_each_ready_path(self):
-        # The first sample and both halves of a pair can end a span.
+        # Exercise both halves of a pair and the first byte after a span.
         for length in (1, 2, 3, 257):
             with self.subTest(length=length):
                 uart = FlushStatusUart(lambda n: FRAMING if n == length else 0)
@@ -1081,10 +1091,22 @@ class Next(unittest.TestCase):
                 self.assertEqual((uart.sent, uart.samples, uart.errors), (data, length, []))
                 self.assertEqual(self.errors(d), FRAMING | OVERFLOW)
 
+    def test_write_block_fast_latches_errors_while_full(self):
+        for errors in (OVERFLOW, FRAMING, OVERFLOW | FRAMING):
+            with self.subTest(errors=errors):
+                uart = FlushStatusUart(lambda n: errors if n == 1 else 0)
+                uart.tx_done.extend([150] * 64)
+                d = Driver(PARTS, uart)
+                d.m.memory[BUFFER] = 0xA5
+                d.call("uart_write_block_fast", hl=BUFFER, bc=1)
+                self.assertEqual((self.errors(d), uart.full_seen, uart.samples), (errors, 1, 2))
+                self.assertEqual((d.carry, d.m.bc, d.m.hl, uart.sent, uart.errors),
+                                 (False, 0, BUFFER + 1, b"\xa5", []))
+
     def test_write_block_fast_reports_remaining_across_chunk_boundary(self):
         length = 513
         data = bytes((7 * i + 3) & 0xFF for i in range(length))
-        for accepted in (1, 2, 256, 257, 258, 512):
+        for accepted in (1, 2, 255, 256, 257, 258, 512):
             with self.subTest(accepted=accepted):
                 def stall(uart, d):
                     uart.stick_at = accepted
@@ -1117,7 +1139,7 @@ class Next(unittest.TestCase):
         self.assertEqual((d.m.ix, d.m.iy), (0x1234, 0x5678))
         self.assertEqual(bytes(self.uart.sent), expected)
         self.assertEqual(bytes(d.m.memory[:0xFFFF]), expected)
-        self.assertLessEqual(took, 3935772)  # previous ready-path cost
+        self.assertLessEqual(took, 3844348)  # a9d86f0, ready TX
 
     def test_write_block_fast_cost(self):
         def fast_line(uart, d):  # the FIFO never fills: the loop alone
@@ -1126,8 +1148,9 @@ class Next(unittest.TestCase):
         _, slow, _ = self.block_send("uart_write_block", 1024, fast_line)
         self.assertEqual(slow // 1024, 183)
         # Exercise both exits of the pair loop and the first span of each length.
-        for length, expected in ((1, 144), (2, 206), (3, 271), (64, 3833), (255, 15013),
-                                 (256, 15065), (257, 15161), (512, 30082), (1024, 60116)):
+        for length, expected in ((0, 47), (1, 144), (2, 199), (3, 261), (64, 3826),
+                                 (255, 15003), (256, 15058), (257, 15161),
+                                 (512, 30075), (1024, 60109)):
             with self.subTest(length=length):
                 result, fast, _ = self.block_send("uart_write_block_fast", length, fast_line)
                 self.assertEqual(result[:3], (False, length, 0))
@@ -1139,7 +1162,7 @@ class Next(unittest.TestCase):
         result, fast, uart = self.block_send("uart_write_block_fast", 1024, at_two_mbaud)
         self.assertEqual(result[:3], (False, 1024, 0))
         self.assertGreater(uart.full_seen, 0)
-        self.assertLessEqual(fast, 134672)  # c70cf97 including waits
+        self.assertLessEqual(fast, 134628)  # a9d86f0 including waits
 
 
 if __name__ == "__main__":

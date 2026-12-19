@@ -4,10 +4,11 @@
 uart_read_block:
     ld d, b                     ; D = room
     ld bc, ZXUNO_ADDR
-    ld a, UART_STAT_REG
+    ld a, b
+    xor c                       ; #FC XOR #3B selects #C7 and clears CF
     out (c), a
     inc b
-    or a                        ; empty return needs CF=0
+uart_read_block_first:
     in e, (c)                   ; S = RX ready, A keeps the selector
     ret p
     dec b
@@ -23,12 +24,9 @@ uart_read_block_status:
     scf                         ; INI leaves CF undefined on real hardware
     ret z                       ; no stack traffic for one byte
     push de                     ; save room only when another byte fits
-    ; Keep the data selector in A while D samples status. Two initial
-    ; polls align the loop with 304..312 T arrivals on Classic.
-    dec a
-    or a                        ; IN and DEC preserve CF=0 on timeout
-    ld e, UART_IDLE_POLLS * 4 / 6 + 1 ; 2 + 5 x 6 = 32 polls
-    jr uart_read_block_first
+    dec a                       ; hold the data selector across status probes
+    ld e, UART_IDLE_POLLS
+    ; Check for the next byte at +312 T across the 304..312 T Classic range.
 uart_read_block_poll:
     in d, (c)
     jp m, uart_read_block_byte
@@ -36,17 +34,10 @@ uart_read_block_poll:
     jp m, uart_read_block_byte
     in d, (c)
     jp m, uart_read_block_byte
-    in d, (c)
-    jp m, uart_read_block_byte
-uart_read_block_first:
-    in d, (c)
-    jp m, uart_read_block_byte
-    in d, (c)
-    jp m, uart_read_block_byte
     dec e
-    jp nz, uart_read_block_poll
-    pop de
-    ret
+    jr z, uart_read_block_last
+    in d, (c)
+    jp p, uart_read_block_poll
 uart_read_block_byte:
     dec b
     out (c), a
@@ -54,3 +45,7 @@ uart_read_block_byte:
     ini
     pop de
     jr uart_read_block_status
+uart_read_block_last:
+    adc a, e                    ; E=0, CF=1 from SCF: #C6 -> #C7 and CF=0
+    pop de
+    jr uart_read_block_first    ; one last poll with room restored

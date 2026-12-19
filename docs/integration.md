@@ -129,7 +129,7 @@ options, indirect calls or preprocessor feature combinations; the optional
 | `divmmc_write.inc` | `uart_write` (A), preserves A/BC/DE/HL | 12 B |
 | `divmmc_try_write_fast.inc` | `uart_try_write_fast` (L), one TX attempt, reports pending RX when busy | 25 B |
 | `divmmc_core.inc` | Open core, default destination and A adapter, same existing API | 77 B |
-| `divmmc.inc` | Compatible core + ready/flush/read-block | 180 B |
+| `divmmc.inc` | Compatible core + ready/flush/read-block | 167 B |
 
 Choose `divmmc_fast.inc` plus **one** failure destination: either define
 `uart_tx_fail EQU application_handler`, or include `divmmc_tx_fail.inc`.
@@ -144,7 +144,7 @@ The fast selection alone intentionally has no `uart_write` label. Both
 contract automatically. The +2 B/+30 T/+2 B stack tradeoff on compatible
 A-input writes, against the earlier 75 B core, buys a single shared algorithm
 with a zero-overhead Classic L entry. Read costs remain 60/103 T-states empty/byte.
-The optional `uart_read_block` fills a one-byte buffer in 137 T with no
+The optional `uart_read_block` fills a one-byte buffer in 134 T with no
 internal stack use. It needs two stack bytes only while polling for more
 data. See the [block timing measurements](design.md#block-and-ring-costs).
 
@@ -457,9 +457,17 @@ send does not receive while sending; a faster sender changes the time budget
 but does not remove this obligation. Count the interval through the first
 subsequent RX data read. In the model at 2 Mbaud and 28 MHz, with the
 first RX byte at T=0 and empty FIFOs, a fast write of 574 bytes returns
-with RX full. The next RX call is already too late. The same happens with
-a generic 575-byte send at 115200 baud and 3.5 MHz. With 128 bytes pending,
-even a 512-byte send overflows. There is no fixed safe TX chunk size.
+at T=71,578 with RX full. An immediate CALL to `uart_read_block_now` reads
+the first byte at T=71,677, only 3 T before the next arrival. With 575
+bytes, RX overflows before the fast sender returns. At 115200 baud and
+3.5 MHz, a generic 575-byte send leaves too little time for the next RX
+call. With 128 bytes pending, even a 512-byte send overflows. There is
+no fixed safe TX chunk size.
+
+Keep the TX buffer clear of the active stack. `uart_write_block_fast`
+uses no internal stack with a ready FIFO and no RX errors. A full FIFO
+can use up to 14 bytes if an RX error occurs during the wait, excluding
+the caller's return address and interrupt handlers.
 
 For initial RX occupancy R, baud b, CPU frequency f and a receive-free
 interval T in CPU T-states, require
@@ -507,7 +515,7 @@ An existing error prevents all port reads. A new error is latched before the
 driver consumes the affected sample's data. The driver preserves E and IFF.
 
 With one queued byte, room for two and no further arrivals, this call takes
-150 T-states in the Z80 model. The gap-tolerant `uart_read_block` takes 5499
+150 T-states in the Z80 model. The gap-tolerant `uart_read_block` takes 5404
 while polling for a second byte. An initially empty FIFO costs 86 and 66 T
 respectively. A full, already queued 256-byte block takes 16434 and 15680 T,
 excluding interrupts and hardware wait states.

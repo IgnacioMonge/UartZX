@@ -309,12 +309,29 @@ class Classic(unittest.TestCase):
             uart.busy_until = FRAME  # TX busy does not veto RX
             took = d.call("uart_read_block", hl=0xC0FF, b=1, f=1)
             self.assertEqual((took, d.carry, d.m.hl, d.m.d, d.m.memory[0xC0FF]),
-                             (137, True, 0xC100, 0, value))
+                             (134, True, 0xC100, 0, value))
             self.assertEqual((uart.status_reads, uart.data_reads, min(uart.stacks), uart.reg),
                              (1, 1, STACK, 0xC7))
             self.assertEqual((list(uart.queue), uart.errors), ([0xA5], []))
             took = d.call("uart_read_block", hl=d.m.hl, b=1, f=1)
-            self.assertEqual((took, d.carry, d.m.hl, d.m.d), (64, False, 0xC100, 1))
+            self.assertEqual((took, d.carry, d.m.hl, d.m.d), (61, False, 0xC100, 1))
+
+    def test_read_block_last_poll_accepts_or_defers_one_byte(self):
+        # The 32nd poll reuses the initial sample code. A later byte belongs to the next call.
+        for gap, room in ((871, 0), (872, 1)):
+            with self.subTest(gap=gap):
+                uart = ClassicUart(rx_delays=[gap - FRAME])
+                d = Driver(("divmmc_core.inc", "divmmc_read_block.inc", "divmmc_vars.inc"), uart)
+                uart.stack = lambda: d.m.sp
+                uart.feed(b"AB")
+                uart.busy_until = 2000
+                d.call("uart_read_block", hl=0xC0FF, b=2)
+                self.assertEqual((uart.status_reads, d.carry, d.m.d), (33, room == 0, room))
+                if not d.carry:
+                    d.call("uart_read_block", hl=d.m.hl, b=d.m.d)
+                self.assertEqual((d.carry, d.m.hl, uart.data_reads, uart.errors),
+                                 (True, 0xC101, 2, []))
+                self.assertEqual(bytes(d.m.memory[0xC0FF:0xC101]), b"AB")
 
     def test_read_block_releases_cts_at_nominal_and_divtiesus_rates(self):
         uart = ClassicUart()
@@ -330,7 +347,7 @@ class Classic(unittest.TestCase):
                 uart.feed(data)
                 d.m.memory[buf - 1] = d.m.memory[buf + 256] = 0xA5
                 took = d.call("uart_read_block", hl=buf, b=0)
-                self.assertEqual((took, d.carry, d.m.hl, d.m.d), (90684, True, buf + 256, 0))
+                self.assertEqual((took, d.carry, d.m.hl, d.m.d), (90681, True, buf + 256, 0))
                 self.assertEqual(bytes(d.m.memory[buf - 1:buf + 257]), b"\xA5" + data + b"\xA5")
                 self.assertEqual((min(uart.stacks), d.m.sp, uart.reg, uart.errors),
                                  (STACK - 2, STACK + 2, 0xC7, []))
@@ -339,7 +356,7 @@ class Classic(unittest.TestCase):
         d.elapsed += 312
         uart.status_reads = 0
         uart.feed(b"Z")
-        self.assertEqual(d.call("uart_read_block", hl=buf, b=2), 977)
+        self.assertEqual(d.call("uart_read_block", hl=buf, b=2), 974)
         self.assertEqual((uart.status_reads, d.m.memory[buf], d.m.hl), (33, ord("Z"), buf + 1))
         self.assertEqual((d.carry, d.m.d, d.m.sp, uart.errors), (False, 1, STACK + 2, []))
 

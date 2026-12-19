@@ -10,6 +10,7 @@ uart_read_block:
     in a, (c)
     and UART_ERROR_MASK + UART_RX_READY
     ret z                       ; nothing waiting, CF=0
+uart_read_block_ready:
     dec a                       ; only clean RX-ready was 1
     jr nz, uart_read_block_check
 uart_read_block_byte:
@@ -34,11 +35,11 @@ uart_read_block_gap:
     ld e, UART_IDLE_POLLS       ; count this sample as the first idle poll
 uart_read_block_check:
     inc a                       ; recover sampled bits, CF still clear from AND
+uart_read_block_errors:
     jp nz, uart_latch_rx_error
     dec e
     ret z                       ; idle
     in a, (c)
     and UART_ERROR_MASK + UART_RX_READY
-    dec a
-    jp nz, uart_read_block_check
-    jr uart_read_block_byte
+    jr nz, uart_read_block_ready ; reuse the first sample's error check
+    jp uart_read_block_errors    ; Z still set, keep the 96-poll window
