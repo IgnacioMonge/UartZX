@@ -22,8 +22,8 @@ ZXUNO_REG           EQU 0xFD3B
 ; Reads made by uart_flush (15 to 21 ms at 3.5 MHz).
 UART_FLUSH_POLLS    EQU 512
 ; uart_read_block gives up after this many rounds of four status samples
-; without a byte: about three byte times at 3.5 MHz. The count is in samples,
-; so a faster CPU clock ends blocks sooner (still correct, less efficient).
+; without a byte (about three byte times at 3.5 MHz and 115200 baud).
+; A longer gap ends the block. The caller can resume at the next byte.
 UART_IDLE_POLLS     EQU 8
 
 uart_init:
@@ -62,7 +62,7 @@ uart_write_fast:
     or a
     scf
     ret nz                      ; preserve pending=1 and already-reported=2
-    ld d, a                     ; 0: 256 samples, over four byte times at 28 MHz
+    ld d, a                     ; 0: 256 samples, 42 T between busy polls
     ld bc, ZXUNO_ADDR
     ld a, UART_STAT_REG
     out (c), a

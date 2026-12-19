@@ -334,7 +334,8 @@ class Classic(unittest.TestCase):
                 with self.subTest(example=example, rx=rx, tx=tx):
                     self.check_full_length_streams(example, rx, tx)
 
-    def test_shared_duplex_turbo_streams(self):
+    def test_shared_duplex_with_long_uart_delays(self):
+        # Stretch peripheral delays only. The Classic CPU clock stays fixed.
         for scale in (2, 4, 8):
             for rx, tx in ((308, 308), (308, 312), (312, 308), (312, 312)):
                 with self.subTest(scale=scale, rx=rx, tx=tx):
@@ -350,7 +351,7 @@ class Classic(unittest.TestCase):
         uart.feed(incoming)
         d.m.iff1 = d.m.iff2 = True
         took = d.call("divmmc_duplex_send", hl=tx, b=255, de=rx, c=255)
-        if tx_ticks <= 312:  # 3.5 MHz
+        if tx_ticks <= 312:  # nominal and calibrated Classic intervals
             cycles = 361 if example == "divmmc_duplex_shared" else 420
             self.assertEqual((round(took / 255), d.io), (cycles, 2040))
             self.assertLessEqual(uart.status_reads, 512)
@@ -445,8 +446,8 @@ class Classic(unittest.TestCase):
             d.call("uart_read")
             self.assertEqual((d.carry, d.m.a, uart.errors), (True, incoming[-1], []))
 
-    def test_shared_duplex_waits_one_byte_at_28_mhz(self):
-        # Nominal byte time and the 3.5 MHz timing envelope scaled by eight.
+    def test_shared_duplex_retries_while_tx_busy_up_to_2496_t(self):
+        # Inject long TX stalls near the final status sample (2497 T).
         for ticks in (2431, 308 * 8, 312 * 8):
             for room, arrival, received in (
                 (0, 0, 0), (1, 0, 1), (1, 180, 1), (1, 200, 1), (2, 2000, 1), (1, 3000, 0),

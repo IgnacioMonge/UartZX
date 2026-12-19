@@ -10,6 +10,8 @@ Shared Z80 assembly ESP Wi-Fi UART drivers and `z88dk` C bindings for ZX Spectru
 | **ZX Spectrum Next** | Internal UART `#133B`–`#163B`, `115200`–`2000000` | `201 B` | `357 B` | `3 B` | Physical Next (`core 3.02.04`, `2 Mbaud`): `44/44` battery, `5 min` duplex, `80.0 KiB/s` ring, `zxnDMA` RX, `47.06 KiB/s` IM2 |
 | **AY-3-8912** | Bit-banged port A, fixed `9600` (`48K`/`128K`) | `332 B` | `435 B` | `3 B` | Bit/frame-exact emulation (`48K`, `128K`, ±2.5% drift); hardware probe pending |
 
+[Hardware reference](docs/hardware.md) · [Español](docs/hardware.es.md) — ZX models and fixed clocks, Next KS1–KS3, divMMC boards and UARTs.
+
 ---
 
 ## Choose your setup

@@ -1,5 +1,9 @@
 # Sources compared
 
+For the [hardware reference](hardware.md), follow the links to the board
+schematics, FPGA sources and measured runs. The comparisons below record
+the revisions used during driver development.
+
 The canonical drivers were designed against the UART drivers of five
 programs, as they stood on 2026-11-14 in each program's development
 repository. Those development repositories are not all public, and their

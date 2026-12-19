@@ -10,6 +10,8 @@ Drivers UART compartidos en ensamblador Z80 para módulo Wi-Fi ESP y bindings C 
 | **ZX Spectrum Next** | UART interno `#133B`–`#163B`, `115200`–`2000000` | `201 B` | `357 B` | `3 B` | Next físico (`core 3.02.04`, `2 Mbaud`): batería `44/44`, dúplex `5 min`, anillo `80.0 KiB/s`, DMA RX, IM2 `47.06 KiB/s` |
 | **AY-3-8912** | Bit-banged puerto A, fijo `9600` (`48K`/`128K`) | `332 B` | `435 B` | `3 B` | Emulación exacta bit/frame (`48K`, `128K`, desvío ±2.5%); prueba física pendiente |
 
+[Referencia de hardware](docs/hardware.es.md) · [English](docs/hardware.md) — modelos ZX y sus relojes fijos, Next KS1–KS3, placas divMMC y UART.
+
 ---
 
 ## Elige tu configuración

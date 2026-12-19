@@ -10,6 +10,8 @@ Pilotes UART Wi-Fi ESP partagés en assembleur Z80 et bindings C pour `z88dk` su
 | **ZX Spectrum Next** | UART interne `#133B`–`#163B`, `115200`–`2000000` | `201 B` | `357 B` | `3 B` | Next réel (`core 3.02.04`, `2 Mbaud`) : batterie `44/44`, duplex `5 min`, anneau `80,0 KiB/s`, `zxnDMA` RX, IM2 `47,06 KiB/s` |
 | **AY-3-8912** | Bit-banged port A, fixe `9600` (`48K`/`128K`) | `332 B` | `435 B` | `3 B` | Émulation exacte bit/frame (`48K`, `128K`, dérive ±2,5 %) ; test matériel en attente |
 
+[Matériel en anglais](docs/hardware.md) · [Español](docs/hardware.es.md) — modèles ZX et fréquences fixes, Next KS1–KS3, cartes divMMC et UART.
+
 ---
 
 ## Choisir sa configuration

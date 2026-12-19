@@ -4,6 +4,9 @@ What each backend in `src/` takes from the application drivers listed in
 `sources.md`, what it leaves out, and why. One section per backend, written
 when that backend is designed.
 
+See the [hardware reference](hardware.md) for machine revisions, clock domains,
+UART wiring and the scope of the physical tests.
+
 ## Shared contract
 
 Every compatible full backend offers the same entry points, so the helpers
@@ -107,7 +110,7 @@ sends `AT` and checks for an `OK` line. [48K floating-bus measurements](https://
 | One-byte RX cache: peek with value, stash before a TX wait | BridgeZXadv, NetManZX | Dropped | The receiver already holds the byte; the cache costs 29 T on every read |
 | RX moved into a ring while TX waits | BitStream | Dropped | TX waits one byte at most and the receiver holds its byte meanwhile; the driver owns no ring |
 | Ready without consuming, status only | NetChessZX, BitStream | Taken | |
-| Bounded TX wait | all | Taken, 256 samples | Over four byte times even at 28 MHz. Longer budgets (4096 in NetManZX, 16384 in BitStream) delay a busy timeout |
+| Bounded TX wait | all | Taken, 256 samples | The first and last busy samples are 10710 T apart (3.06 ms at 3.5 MHz). Longer budgets (4096 in NetManZX, 16384 in BitStream) delay a busy timeout |
 | TX failure latch until re-init | SpecTalkZX, BitStream, NetManZX (`io_error`) | Taken | One gate before I/O; first timeout tail-jumps to the assembly-time destination. Default latches 1; application may own immediate effects. States 1/2 never repeat effects |
 | Caller retries after a TX timeout | NetChessZX (C layer) | Dropped | On this hardware a timeout is not transient |
 | Write preserves A, BC, DE, HL | NetManZX, BridgeZXadv (BC, DE) | Compatible A adapter | Optional 12 B wrapper around one L-input algorithm. Fast entry preserves E/HL for real Classic inline callers and avoids saves |
@@ -180,12 +183,13 @@ Read from the Next core (`cores/zxnext/src/serial/uart.vhd`, `ports.txt`,
   never clears it.
 - **Status bit 7 (break)** is the live state of the line, not an event.
 - **Frame register bit 7** empties both FIFOs and clears the sticky bits.
-  Bit 5 enables hardware flow control, which "the esp only honours on an
-  issue 4 board".
+  Bit 5 enables flow control. Check [board wiring and ESP support](hardware.md#uart-and-flow-control)
+  on Issue 4 and Issue 5 before enabling it.
 - **Select register:** bit 6 picks the UART, bit 4 latches divisor bits
   16..14. Bit 5 is ignored by the core (every application writes `#30`).
 - **Divisor** = system clock / baud. The clock depends on the video timing in
-  NextReg `#11`: seven VGA settings from 28 to 33 MHz and 27 MHz for HDMI.
+  NextReg `#11`. [Indices 0–6](hardware.md#cpu-video-and-baud-rates) span 28 to 33 MHz.
+  Index 7 retains the 27 MHz setting. HDMI can use indices 0 and 1.
 - **Reset.** NextReg `#02` bit 7 holds the ESP and the expansion bus in
   reset, so `uart_esp_reset` also resets any device on the bus.
 
@@ -246,16 +250,16 @@ a Next adds at 28 MHz.
 
   | Rate | Worst error | Video timing |
   |---|---|---|
-  | 9600 | −0.02 % | HDMI, 27 MHz |
+  | 9600 | −0.02 % | Index 7, 27 MHz |
   | 57600 | −0.09 % | 29.46 MHz |
   | 115200 | +0.16 % | 30 MHz |
   | 230400 | −0.39 % | 28 MHz |
   | 576000 | −0.79 % | 28, 28.57 and 32 MHz |
-  | 1152000 | +1.90 % | HDMI, 27 MHz |
-  | 2000000 | −3.57 % | HDMI, 27 MHz: divisor 14, 1,928,571 baud |
+  | 1152000 | +1.90 % | Index 7, 27 MHz |
+  | 2000000 | −3.57 % | Index 7, 27 MHz: divisor 14, 1,928,571 baud |
 
-  The tests do not show whether the ESP accepts the 3.57 % at 2000000 baud
-  over HDMI: the UART model does not derive its byte time from the divisor.
+  The tests calculate the rate error for each entry. Whether a particular
+  ESP tolerates the 3.57 % error at index 7 requires a physical test.
 - `uart_write` takes 128 T-states when the FIFO has room.
 - `uart_read_block` keeps the status mask in E while bytes are queued
   (61 T/byte). Only a gap needs the 96-sample idle counter. At 2000000 baud

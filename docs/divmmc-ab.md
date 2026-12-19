@@ -11,7 +11,8 @@ earlier 112 B loop.
 ## One-launch divTIESUS duplex comparison
 
 Open the prepared `UARTAB.SNA` once in the esxDOS NMI browser on a Classic
-Spectrum running at 3.5 MHz. Its ESP must already be on the PC's Wi-Fi network
+Spectrum. Record the [fixed clock of the model](hardware.md#classic-zx).
+The reports use a nominal 3.5 MHz. Its ESP must already be on the PC's Wi-Fi network
 and respond to AT at 115200 baud. The PC collector must be listening before
 launch. The snapshot uses the Classic ports and leaves CPU speed alone.
 
@@ -140,7 +141,7 @@ $py = 'C:/Program Files/Python311/python.exe'
 The preflight boots the exact SNA in emulation using a local socket. Proceed
 only after `SNA validated`. Wait for `LISTO` on TCP 6146. Transfer only
 `work/diag/imagen/DIAG.SNA` to the registered Classic `divtiesus` via
-BridgeZX. The filename may change. Exit `.brzx`, set 3.5 MHz and open the
+BridgeZX. The filename may change. Exit `.brzx` and open the
 snapshot once from the esxDOS NMI browser. Leave it running until the
 border turns green or red. The probe uses volatile ESP settings at
 115200 baud, 8N1 with CTS. It attempts to leave transparent mode and close

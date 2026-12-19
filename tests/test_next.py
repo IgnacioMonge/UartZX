@@ -24,7 +24,7 @@ PARTS = (
 )
 # The core without the blocking writer, for consumers that only try writes.
 TRY_PARTS = ("next_core_try.inc", "next_try_write.inc", "next_read_block.inc", "next_vars.inc")
-# System clock per video timing (NextReg 0x11), from the core's nextreg.txt.
+# NextReg 0x11 indices 0..6 plus the legacy 27 MHz entry (docs/hardware.md).
 CLOCKS = (28000000, 28571429, 29464286, 30000000, 31000000, 32000000, 33000000, 27000000)  # fmt: skip
 BYTE = 304  # T-states per byte: 115200 baud at 3.5 MHz
 BUFFER = 0xC000
@@ -366,7 +366,7 @@ class Next(unittest.TestCase):
 
     def test_set_baud_before_init_samples_once_without_resetting_the_uart(self):
         d = self.d
-        self.uart.timing = 0xFF  # mask reserved bits, HDMI
+        self.uart.timing = 0xFF  # reserved bits set, timing index 7
         self.uart.feed(b"Q")
         for ticks, accesses in ((285, 5), (163, 3)):
             d.io = 0

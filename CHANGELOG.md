@@ -9,6 +9,9 @@ from its first release.
 
 ### Added
 
+- [Hardware reference](docs/hardware.md) in English and [Spanish](docs/hardware.es.md)
+  covering ZX revisions, Next KS1–KS3 and divMMC variants. The repository
+  instructions require checking the hardware before timing or baud changes.
 - [Fast divMMC duplex loop](examples/divmmc_duplex_shared.inc) for sustained
   simultaneous RX and TX. On a [physical divTIESUS](docs/divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12)
   it increased throughput from 8.301 to 9.654 kB/s per direction (+16.30%)
@@ -57,7 +60,7 @@ from its first release.
   hardware.
 - Optional Next divisor table for 576000 baud (`src/next_baud_576000.inc`,
   `16 B`): nearest divisors for the eight video timings, worst rate error
-  −0.79 % (−0.27 % over HDMI). The z88dk binding exports it as
+  −0.79 % (−0.27 % at index 7, 27 MHz). The z88dk binding exports it as
   `uartzx_baud_576000`. Not yet validated on hardware.
 - Tests for the above, and three new pins: the exact bytes
   `uart_dma_read_block` writes to the `zxnDMA` port, the stack the IM2 ISR
@@ -146,9 +149,12 @@ from its first release.
   even when no byte reaches the FIFO. Call `game_im2_service` under DI
   after empty reads too. This costs 13 B in the example and no extra RAM.
 - The [fast divMMC loop](examples/divmmc_duplex_shared.inc) could return
-  busy early with RX pending at turbo speeds. It now covers a 2496 T TX
-  interval in emulation with the same 16-poll limit, code size and steady
-  3.5 MHz timing. These changes have only been tested in emulation.
+  busy early with RX pending during a long TX stall. It now covers a 2496 T
+  injected delay in emulation with the same 16-poll limit, code size and
+  steady 3.5 MHz timing. This retry adjustment has only been tested in emulation.
+- Classic tests and documentation now distinguish simulated delays from
+  fixed ZX clocks. Next baud examples use the actual video timing index
+  even on HDMI.
 - The block-send regression now counts arrivals through RET and the next
   RX attempt. A 574-byte fast send at 2 Mbaud can already lose input.
 - The [polling example](examples/game_frame_loop.inc) and integration guide

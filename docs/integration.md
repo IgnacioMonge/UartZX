@@ -4,6 +4,7 @@ UartZX owns register access, bounded TX, fail-stop and RX error capture.
 The application owns scheduling, buffers, framing, recovery and disconnect
 effects. Selecting smaller includes does not change that boundary.
 
+Check the [host, board, clock and UART](hardware.md) before choosing a backend.
 For repository setup and explicit upstream update checks, use the
 [pinned dependency guide](dependency-integration.md). The application owns
 adoption and validation of each new UartZX revision.
@@ -257,11 +258,11 @@ E/HL, busy/timeout/absent ports, one shared-state read per send, failure effects
 once, states 1/2, and failures at the first/middle/last byte of strings/blocks.
 The compatible A wrapper has the same checks and preserves A/BC/DE/HL.
 
-At 115200 baud the divMMC block reader can return a short block more often
-in 14 or 28 MHz turbo mode. Its fixed polling window may expire between
-successive bytes. Advance by the number actually read and call again within
-the application's deadline. The 512-poll flush likewise covers less elapsed
-time at higher CPU speeds.
+On a [stock ZX Spectrum](hardware.md#classic-zx) the CPU clock is fixed.
+At 115200 baud, 8N1, one byte takes about 304 T on a PAL 48K or 308 T on
+a PAL 128K. A pause can outlast the block reader's bounded polling window.
+Advance by the number actually read and resume within the application's
+deadline. The 512-poll flush is bounded too.
 
 ## Interleaving divMMC / ZX-Uno RX and TX
 
@@ -331,11 +332,10 @@ more code, uses the same failure latch and needs at most six bytes of
 internal stack, excluding the caller's return address and interrupts.
 
 The current retry loop adds 5 T per continuing busy retry. With RX already
-pending, its last TX sample moves from 2447 to 2497 T after entry. This covers
-the 2431 T nominal byte time at 28 MHz and a stress case of 2496 T
-(312 T scaled by eight). The steady 361 T path and 16-sample limit are
-unchanged. The turbo results are emulated. The physical figures above
-predate the retry adjustment.
+pending, its last TX sample moves from 2447 to 2497 T after entry.
+[Regression tests](../tests/test_classic.py) inject long TX stalls up to
+2496 T at a fixed CPU clock. The steady 361 T path and 16-sample limit are
+unchanged. The physical figures above predate the retry adjustment.
 
 Choose the compact loop when code space is tight. Sparse RX can make the
 extra polls expensive. For one-way traffic use the corresponding block
@@ -617,7 +617,8 @@ For the two fast divisor tables, optional `next_baud_khz.inc` supplies
 `uart_baud_khz_1152000` and `uart_baud_khz_2000000`: eight 16-bit values each,
 indexed by `NextReg 0x11 & 7`, with the same clock order as the divisor tables.
 Render the selected integer in decimal and append three zeroes when forming
-the application's ESP command. For example, timing 7 (HDMI) at the nominal
+the application's ESP command. Use the [actual timing index](hardware.md#cpu-video-and-baud-rates)
+from `uart_init` even on HDMI. For example, index 7 (27 MHz) at the nominal
 2 Mbaud setting gives 1929, so ask the ESP for 1929000 before following with
 the corresponding divisor. The divisor produces approximately 1928571 baud;
 this metadata is rounded to the nearest kHz, not an oscillator measurement.
@@ -656,9 +657,9 @@ for the other optional leaves.
 
 The caller owns the operational sequence:
 
-1. Establish known board/pin support. The manual identifies ESP flow on Issue
-   4 and no equivalent on Issue 2; reject unknown capability. GPIO routing,
-   core support and ESP firmware must agree with the intended connection.
+1. Check [ESP control lines on the target PCB](hardware.md#uart-and-flow-control).
+   Issues 4 and 5 expose both lines. Issue 2 lacks them. Check GPIO routing,
+   core and ESP firmware, and keep flow off if support is unknown.
 2. Keep FPGA flow off while configuring the ESP for RTS+CTS. If baud changes,
    use the old-rate drain/new-rate probe sequence above. Confirm the command
    and working communication before calling `uart_flow_enable`.

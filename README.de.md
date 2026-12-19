@@ -10,6 +10,8 @@ Gemeinsame Z80-Assembler-UART-Treiber für ESP-Wi-Fi-Module und `z88dk`-C-Bindin
 | **ZX Spectrum Next** | Interne UART `#133B`–`#163B`, `115200`–`2000000` | `201 B` | `357 B` | `3 B` | Realer Next (`Core 3.02.04`, `2 Mbaud`): `44/44`-Suite, `5 min` Duplex, `80,0 KiB/s` Ring, `zxnDMA` RX, `47,06 KiB/s` IM2 |
 | **AY-3-8912** | Bit-banged Port A, fest `9600` (`48K`/`128K`) | `332 B` | `435 B` | `3 B` | Bit-/Frame-exakte Emulation (`48K`, `128K`, ±2,5 % Drift); Hardware-Test offen |
 
+[Hardware-Referenz auf Englisch](docs/hardware.md) · [Español](docs/hardware.es.md) — ZX-Modelle mit festem CPU-Takt, Next KS1–KS3, divMMC-Platinen und UARTs.
+
 ---
 
 ## Setup auswählen

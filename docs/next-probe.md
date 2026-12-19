@@ -82,7 +82,8 @@ Use the same output directory for the image and the collector.
 & 'C:/Program Files/Python311/python.exe' tools/next_probe.py collect --device next --client-root C:/dev/BridgeZXadv --output work/next-blocks-ab-01
 ```
 
-The board must support RTS/CTS (NextReg 0F low nibble 2 or 3). The probe
+The board must support RTS/CTS. The probe accepts NextReg `#0F` low nibble
+2 or 3 ([KS2 or KS3](hardware.md#uart-and-flow-control)). The probe
 checks 28 MHz and 50 Hz. It runs RX and TX separately at 115200 baud and at
 the video timing's effective rate near 2 Mbaud. For each direction and rate,
 the order is **old, new, new, old**. All 16 passes use the same 16384-byte

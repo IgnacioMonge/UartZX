@@ -99,8 +99,9 @@ formats that value plus three zeroes into the ESP command, avoiding a runtime
 division dependency. UartZX adopts the data representation in optional
 `next_baud_khz.inc` (32 B for both fast modes), tested against all 16 divisor/
 clock combinations. Its rounding error is at most 500 baud and below 0.05%
-here. HDMI's 2 Mbaud divisor produces about 1,928,571 baud; requesting
-1,929,000 at the ESP narrows the arithmetic mismatch. Actual oscillator and
+here. At [index 7, 27 MHz](hardware.md#cpu-video-and-baud-rates) the 2 Mbaud
+divisor produces about 1,928,571 baud. Requesting 1,929,000 at the ESP
+narrows the arithmetic mismatch. Actual oscillator and
 ESP compatibility remain hardware questions. No AT command enters the driver.
 
 The flow path is a negotiated state machine, not a register toggle: select

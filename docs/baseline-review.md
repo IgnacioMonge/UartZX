@@ -107,11 +107,12 @@ each read. It becomes the AY base as it is.
   Status `#133B`: bit 0 RX has bytes, bit 1 TX full, bit 2 RX overflow (clears
   on read), bit 3 RX near full, bit 4 TX empty, bit 5 "next Rx byte was
   received after an error condition", bit 6 framing error (clears on read),
-  bit 7 break. Frame `#163B` bit 5 enables hardware flow control; "the esp only
-  honours flow control on an issue 4 board".
+  bit 7 break. Frame `#163B` bit 5 enables hardware flow control. The original
+  note in `ports.txt` mentions Issue 4 only. See [Issue 4 and 5 wiring](hardware.md#uart-and-flow-control).
 - **Next UART clock** (official `nextreg.txt`, NextReg `#11`): indices 0..6 are
   VGA settings at 28000000, 28571429, 29464286, 30000000, 31000000, 32000000
-  and 33000000 Hz; index 7 is HDMI at 27000000 Hz. Bits 7:3 are reserved zero.
+  and 33000000 Hz. The tables retain 27000000 Hz at index 7. HDMI can also
+  use [index 0 or 1](hardware.md#cpu-video-and-baud-rates). Bits 7:3 are reserved zero.
   `prescaler = Fsys / baud`.
 - **ZX-Uno UART** (ZX-Uno core `common/zxunouart.v` and `uart.v`; the open
   divTIESUS CPLD `divtiesus_maple` uses the same decode). A status read has no
@@ -141,9 +142,9 @@ each backend; hardware flow control on the Next (item 8) is open.
    non-destructive. Even the cached drivers test RX only once,
    before the TX busy loop: on hardware that clears RX-ready on a status read,
    a byte completing during that loop would still be lost.
-4. **TX wait length** (divMMC resolved in `design.md`: 256). 4096 polls (NetManZX, sized for a 9600 baud byte at
-   28 MHz) against 256 (the others, with NetChessZX retrying in its C layer).
-   256 polls are shorter than one 9600 baud byte at 28 MHz.
+4. **TX wait length.** Classic uses 256 polls at 115200 baud. On the Next
+   at 28 MHz, 256 polls are shorter than one 9600 baud byte. NetManZX
+   uses 4096 there. NetChessZX retries in its C layer.
 5. **Fault ownership.** NetManZX keeps one `io_error` byte outside the driver
    and overwrites it; the other two keep a sticky byte inside the driver.
 6. **Timing index.** `and 7` against a clamp. Both are safe for the documented
