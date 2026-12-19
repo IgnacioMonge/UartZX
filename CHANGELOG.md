@@ -126,8 +126,8 @@ from its first release.
   timing and register contract are unchanged.
 - The single objects `uartzx_next.asm` and `uartzx_divmmc.asm` are now made
   of the library modules and include every one of them, the new tables and
-  ring routines too: the same C program is `102 B` larger on Next and `52 B`
-  larger on divMMC than with 1.0.0. Link the library to avoid it.
+  ring routines too. Compared with 1.0.0, the same C program grows by
+  `124 B` on Next and `57 B` on divMMC. Link the library to omit unused code.
 - The bindings export the assembly names (`uart_*`, `UART_*`, `NEXTREG_*`)
   as public symbols; 1.0.0 exported only `_uartzx_*`.
 - The READMEs (four languages), `bindings/z88dk/README.md`,
