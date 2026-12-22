@@ -2,6 +2,7 @@
 ; uart_esp_reset_assert holds ESP AND expansion bus in reset; release writes zero.
 ; Caller owns pulse duration, boot wait and UART reinitialization afterwards.
 ; Preserves E, HL, IX/IY and the interrupt enable state; destroys AF, BC, D.
+; Leaves NextReg 0x02 selected at 0x243B.
 ; Serializes the NextReg select/data pair against maskable interrupts. As with
 ; other NextReg users, an NMI handler must not change selection during the pair.
 

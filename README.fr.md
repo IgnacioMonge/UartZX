@@ -23,7 +23,7 @@ Pilotes UART Wi-Fi ESP partagés en assembleur Z80 et bindings C pour `z88dk` su
 | **ASM portable entre backends** | `src/<backend>.inc` + `src/send.inc` + `src/<backend>_vars.inc` | `191–459 B` + `1–3 B` | Points d'entrée identiques sur divMMC, Next et AY |
 | **Transferts massifs Next (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_vars.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + `next_read_block_now.inc` + RX par `next_dma_block.inc`, ou par `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `ring256_vars.inc` | `+295 B` (DMA) ou `+302 B` + `3 B` + anneau `256 B` | Utiliser le processeur pour TX. Lire le reste après DMA avec `uart_read_block_now` ou les blocs de l’anneau avec `uart_ring_read`. |
 | **Réception asynchrone sur Next avec IM2 (`core >= 3.02.00`)** | `next_core.inc` + `next_vars.inc` + `next_read_block_now.inc` + `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` + `next_im2_rx.inc` | `+287 B` + `3 B` + anneau `256 B` | Quand RX est armée, seule l’ISR lit la FIFO. Après chaque `uart_ring_read`, même si le résultat est nul, appeler [`game_im2_service` sous DI](examples/next_im2_rx.inc) pour détecter les erreurs de trame et réarmer si nécessaire. |
-| **Scrutation sur Next ou Classic** | `GAME_RING_DRAIN` + `GAME_TRY_WRITE` + `game_frame_loop.inc` | `+29 B` | Une fois par trame pour des messages espacés uniquement. À 2 Mbaud, traiter RX entre les trames ou négocier RTS/CTS. Voir [l’exemple](examples/game_frame_loop.inc). |
+| **Scrutation sur Next ou Classic** | `GAME_RING_DRAIN` + `GAME_TRY_WRITE` + `game_frame_loop.inc` | `+29 B` | Une fois par trame pour des messages espacés uniquement. Sur divMMC / ZX-Uno, un appel transfère en général un octet par sens. À 2 Mbaud, traiter RX entre les trames ou négocier RTS/CTS. Voir [l’exemple](examples/game_frame_loop.inc). |
 | **Classic à RAM réduite ou duplex entrelacé** | `divmmc_fast_open.inc` + gestion d'échec app (`examples/classic_uart.inc`), ajouter `divmmc_try_write_fast.inc` en duplex | `88 B` + `1 B` (`+25 B` duplex) | [Standard](examples/divmmc_duplex.inc) (`63 B`). [Duplex continu rapide](examples/divmmc_duplex_shared.inc) (`157 B`). |
 | **AY en conservant la musique / le bruit** | `ay_init_keep_mixer.inc` avant `ay_core.inc` | `+43 B` | Préserve les bits du mixeur PSG hors port A |
 
@@ -35,7 +35,7 @@ Pour un projet suivi, épinglez UartZX comme sous-module Git sur un commit véri
 
 ```sh
 git submodule add -b main https://github.com/IgnacioMonge/UartZX.git vendor/UartZX
-git -C vendor/UartZX checkout --detach 101f7e0d85ca4763fd1b3957f03e1967d18396a8
+git -C vendor/UartZX checkout --detach ec2fb398bfb63b8bbfb6b4a84035344205529d83
 git add .gitmodules vendor/UartZX
 ```
 

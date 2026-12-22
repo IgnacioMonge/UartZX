@@ -179,6 +179,17 @@ from its first release.
   and use the measured batch-reader sizes.
 - `bindings/z88dk/README.md` left `uartzx_baud_576000` out of its list of
   baud tables.
+- The installation commands in the four READMEs and the
+  [dependency guide](docs/dependency-integration.md) pinned `101f7e0`, which
+  lacks the `z88dk` library lists and several leaves the READMEs use. They
+  now pin `ec2fb39`.
+- The [polling guide](docs/integration.md#polling-and-interrupt-driven-games),
+  READMEs and example state that on divMMC / ZX-Uno a call usually moves one
+  byte per direction, about 50 B/s at one call per 50 Hz frame.
+- `bindings/z88dk/README.md` said `uartzx_ring_drain()` never blocks. On AY
+  it listens for up to about 3.9 ms per byte with interrupts off.
+- The headers of `next_core.inc`, `next_im2_ring.inc`, `next_reset.inc` and
+  `next_esp_reset.inc` state which NextReg each routine leaves selected.
 
 ## [1.0.0] - 2026-12-02
 

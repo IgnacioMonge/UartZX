@@ -39,8 +39,10 @@
 ;                     near-full >= 384 B [overrides bit 0 in hardware], 0 = off).
 ;                     Updates NextReg 0xC6 atomically preserving bits 2..7 and
 ;                     IFF. Destroys A, BC, D; preserves E, HL, IX, IY, IFF.
+;                     Leaves NextReg 0xC6 selected at 0x243B.
 ;   uart_im2_disable  Clears NextReg 0xC6 bits 0..1 atomically preserving bits
 ;                     2..7 and IFF. Destroys A, BC, D; preserves E, HL, IX, IY.
+;                     Leaves NextReg 0xC6 selected at 0x243B.
 ;   uart_im2_rx_isr   Hardware IM2 ISR entry for UART0 Rx. Preserves AF, BC,
 ;                     DE, HL, NEXTREG_SELECT (0x243B), IX, IY; clears HW IM2
 ;                     state via Early-RETI before drain and exits via EI ; RET.

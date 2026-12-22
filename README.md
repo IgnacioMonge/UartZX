@@ -23,7 +23,7 @@ Shared Z80 assembly ESP Wi-Fi UART drivers and `z88dk` C bindings for ZX Spectru
 | **Drop-in ASM across backends** | `src/<backend>.inc` + `src/send.inc` + `src/<backend>_vars.inc` | `191–459 B` + `1–3 B` | Identical entry points across divMMC, Next, AY |
 | **Next bulk transfers (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_vars.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + `next_read_block_now.inc` + RX by `next_dma_block.inc`, or by `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `ring256_vars.inc` | `+295 B` (DMA) or `+302 B` + `3 B` + `256 B` ring | Use CPU TX. Drain the DMA tail with `uart_read_block_now` or consume ring batches with `uart_ring_read`. |
 | **Next asynchronous RX via IM2 (`core >= 3.02.00`)** | `next_core.inc` + `next_vars.inc` + `next_read_block_now.inc` + `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` + `next_im2_rx.inc` | `+287 B` + `3 B` + `256 B` ring | Only the ISR drains RX while armed. After each `uart_ring_read`, even an empty one, call [`game_im2_service` under DI](examples/next_im2_rx.inc) to catch framing errors and re-arm as needed. |
-| **Next or Classic polling** | `GAME_RING_DRAIN` + `GAME_TRY_WRITE` + `game_frame_loop.inc` | `+29 B` | For paced messages only. At 2 Mbaud, service RX between frames or negotiate RTS/CTS. See the [polling example](examples/game_frame_loop.inc). |
+| **Next or Classic polling** | `GAME_RING_DRAIN` + `GAME_TRY_WRITE` + `game_frame_loop.inc` | `+29 B` | For paced messages only. On divMMC / ZX-Uno a call usually moves one byte each way. At 2 Mbaud, service RX between frames or negotiate RTS/CTS. See the [polling example](examples/game_frame_loop.inc). |
 | **Classic tight RAM or interleaved duplex** | `divmmc_fast_open.inc` + app fail handler (`examples/classic_uart.inc`), add `divmmc_try_write_fast.inc` for duplex | `88 B` + `1 B` (`+25 B` duplex) | [Standard](examples/divmmc_duplex.inc) (`63 B`). [Fast sustained duplex](examples/divmmc_duplex_shared.inc) (`157 B`). |
 | **AY keeping tone/noise music settings** | `ay_init_keep_mixer.inc` before `ay_core.inc` | `+43 B` | Preserves PSG mixer register bits outside port A |
 
@@ -35,7 +35,7 @@ For maintained projects, pin UartZX as a Git submodule at a reviewed commit (see
 
 ```sh
 git submodule add -b main https://github.com/IgnacioMonge/UartZX.git vendor/UartZX
-git -C vendor/UartZX checkout --detach 101f7e0d85ca4763fd1b3957f03e1967d18396a8
+git -C vendor/UartZX checkout --detach ec2fb398bfb63b8bbfb6b4a84035344205529d83
 git add .gitmodules vendor/UartZX
 ```
 

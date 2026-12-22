@@ -34,13 +34,15 @@
 ;                    control, 115200 baud, clear both failure latches.
 ;                    Refreshes the timing cache. DE = table offset (2 * timing).
 ;                    An NMI must preserve NextReg selection. Destroys A, BC, HL.
+;                    Leaves NextReg 0x11 selected at 0x243B.
 ;   uart_set_baud    HL = divisor table (uart_baud_115200 here, the others in
 ;                    next_baud_*.inc). Selects ESP and clears divisor bits
 ;                    16..14 before writing the lower 14 bits. Keep ESP
 ;                    selected across both divisor writes. Change the ESP side
 ;                    first and call uart_flush afterwards. After uart_init,
 ;                    uses the cached timing without masking interrupts. With
-;                    zeroed state before init, samples once as uart_init does.
+;                    zeroed state before init, samples once as uart_init does,
+;                    and then leaves NextReg 0x11 selected too.
 ;                    Returns DE as uart_init. Destroys A, BC, HL.
 ;   uart_set_divisor HL = address of one 14-bit divisor, e.g. table + DE
 ;                    from uart_init. Same ESP selection and write rules.

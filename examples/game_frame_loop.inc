@@ -10,6 +10,9 @@
 ; Once per frame is for paced messages only. At 2 Mbaud 8N1, 4000 bytes
 ; arrive per 50 Hz frame and the Next's empty FIFO fills in 2.56 ms.
 ; For continuous input, negotiate flow control or service RX between frames.
+; divMMC / ZX-Uno holds one byte per direction and the next takes about 304 T,
+; so a call usually moves one byte each way whatever B and C allow: about
+; 50 B/s at one call per 50 Hz frame. Use uart_read_block for longer replies.
 ; Consume the ring between calls (uart_ring_read for batches). At 28 MHz
 ; the tests service 128 bytes every 17920 T with C=0, including the copy.
 ; Budget TX, processing, wait states and interrupts for your own workload.

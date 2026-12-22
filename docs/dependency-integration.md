@@ -8,12 +8,12 @@ commit; ordinary builds do not select a newer revision or require network access
 ## Add it once
 
 Run these commands from your application repository. The example pins the
-reviewed `101f7e0` integration revision; select another commit only after
+reviewed `ec2fb39` integration revision; select another commit only after
 checking it against your application's contracts.
 
 ```sh
 git submodule add -b main https://github.com/IgnacioMonge/UartZX.git vendor/UartZX
-git -C vendor/UartZX checkout --detach 101f7e0d85ca4763fd1b3957f03e1967d18396a8
+git -C vendor/UartZX checkout --detach ec2fb398bfb63b8bbfb6b4a84035344205529d83
 git add .gitmodules vendor/UartZX
 ```
 

@@ -1,5 +1,6 @@
 ; Compatible frame-wait reset. Includes next_reset.inc; do not include it twice.
 ; Needs frame interrupts enabled; returns enabled. Destroys AF, BC, D.
+; Leaves NextReg 0x02 selected at 0x243B.
 ; No boot wait: the application owns that, and calls uart_init afterwards.
 
 uart_esp_reset:

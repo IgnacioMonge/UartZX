@@ -91,8 +91,11 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
 - **256-byte RX ring (`uartzx_ring_*`):** pass a 256-byte-aligned buffer
   (`((uint16_t)buf & 0xFFu) == 0`, capacity 255 bytes). Portable C alignment:
   `static uint8_t raw[512]; uint8_t *ring = (uint8_t *)(((uint16_t)raw + 255u) & 0xFF00u);`.
-  `uartzx_ring_drain(max_bytes)` drains up to `min(max_bytes, free)` bytes
-  without blocking (Next uses `uart_ring_drain_fast`; divMMC and AY use `uart_ring_drain`).
+  `uartzx_ring_drain(max_bytes)` drains up to `min(max_bytes, free)` bytes.
+  Next (`uart_ring_drain_fast`) and divMMC (`uart_ring_drain`) return without
+  waiting for more; on divMMC a call usually stores one byte. AY
+  (`uart_ring_drain`) listens for each byte for up to about 3.9 ms with
+  interrupts off, and stops when none arrives.
   `uartzx_ring_read(buf, room)` copies up to `min(room, 255)` queued bytes in
   one call (`21 T` per byte plus setup) and returns the count.
 - **Next `zxnDMA` RX bursts (`uartzx_dma_read_block`):** transfers up to

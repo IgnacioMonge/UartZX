@@ -23,7 +23,7 @@ Drivers UART compartidos en ensamblador Z80 para módulo Wi-Fi ESP y bindings C 
 | **ASM portable entre backends** | `src/<backend>.inc` + `src/send.inc` + `src/<backend>_vars.inc` | `191–459 B` + `1–3 B` | Puntos de entrada idénticos en divMMC, Next y AY |
 | **Transferencia masiva Next (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_vars.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + `next_read_block_now.inc` + RX con `next_dma_block.inc`, o con `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `ring256_vars.inc` | `+295 B` (DMA) o `+302 B` + `3 B` + anillo `256 B` | Usa TX por CPU. Recoge la cola de DMA con `uart_read_block_now` o lee lotes del anillo con `uart_ring_read`. |
 | **Recepción asíncrona en Next con IM2 (`core >= 3.02.00`)** | `next_core.inc` + `next_vars.inc` + `next_read_block_now.inc` + `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` + `next_im2_rx.inc` | `+287 B` + `3 B` + anillo `256 B` | Con RX armada, solo la ISR lee la FIFO. Tras cada `uart_ring_read`, incluso si devuelve cero, llama a [`game_im2_service` bajo DI](examples/next_im2_rx.inc) para detectar errores de trama y rearmar si procede. |
-| **Sondeo en Next o Classic** | `GAME_RING_DRAIN` + `GAME_TRY_WRITE` + `game_frame_loop.inc` | `+29 B` | Una vez por cuadro solo para mensajes espaciados. A 2 Mbaud, atiende RX entre cuadros o negocia RTS/CTS. Ver [ejemplo de sondeo](examples/game_frame_loop.inc). |
+| **Sondeo en Next o Classic** | `GAME_RING_DRAIN` + `GAME_TRY_WRITE` + `game_frame_loop.inc` | `+29 B` | Una vez por cuadro solo para mensajes espaciados. En divMMC / ZX-Uno cada llamada suele mover un byte por sentido. A 2 Mbaud, atiende RX entre cuadros o negocia RTS/CTS. Ver [ejemplo de sondeo](examples/game_frame_loop.inc). |
 | **Classic con poca RAM o dúplex intercalado** | `divmmc_fast_open.inc` + fallo de app (`examples/classic_uart.inc`), añade `divmmc_try_write_fast.inc` en dúplex | `88 B` + `1 B` (`+25 B` dúplex) | [Estándar](examples/divmmc_duplex.inc) (`63 B`). [Dúplex rápido sostenido](examples/divmmc_duplex_shared.inc) (`157 B`). |
 | **AY conservando música/ruido** | `ay_init_keep_mixer.inc` antes de `ay_core.inc` | `+43 B` | Preserva bits del mezclador PSG fuera del puerto A |
 
@@ -35,7 +35,7 @@ En proyectos mantenidos, fija UartZX como submódulo Git en un commit revisado (
 
 ```sh
 git submodule add -b main https://github.com/IgnacioMonge/UartZX.git vendor/UartZX
-git -C vendor/UartZX checkout --detach 101f7e0d85ca4763fd1b3957f03e1967d18396a8
+git -C vendor/UartZX checkout --detach ec2fb398bfb63b8bbfb6b4a84035344205529d83
 git add .gitmodules vendor/UartZX
 ```
 

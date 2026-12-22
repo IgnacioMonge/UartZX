@@ -575,6 +575,13 @@ FIFO covers 2.56 ms. With flow off, the 28 MHz regression feeds the same
 with a budget of 128, TX idle and a batch copy via `uart_ring_read` preserves
 all bytes. A slower consumer needs pacing or negotiated flow control.
 
+Those figures are for the Next. The divMMC / ZX-Uno UART holds one byte per
+direction and the next takes about 304 T, longer than either loop takes to
+sample again. A call therefore usually moves one byte each way, whatever its
+budgets: about 50 B/s per direction at one call per 50 Hz frame. For
+continuous traffic use `uart_read_block`, or a
+[duplex loop](../examples/divmmc_duplex_shared.inc) for both directions at once.
+
 For [Hardware IM2](../examples/next_im2_rx.inc), set up the interrupt vector
 as described in [the ISR header](../src/next_im2_ring.inc). Reserve 22 B of
 stack for the ISR including the interrupted PC. Under DI initialise the
