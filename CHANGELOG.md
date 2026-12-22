@@ -139,6 +139,8 @@ from its first release.
 - The READMEs (four languages), `bindings/z88dk/README.md`,
   `docs/integration.md` and `docs/design.md` describe the above with
   measured sizes.
+- The [NEX probe](docs/next-probe.md) shrinks by 12 to 36 B depending on the
+  variant: its line comparison loads the buffer address itself.
 
 ### Removed
 

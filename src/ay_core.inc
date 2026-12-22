@@ -35,7 +35,7 @@
 ;     UART_RX_FRAMING in uart_rx_errors, as a framing error does on the Next.
 ;     From then on uart_read and uart_read_block report nothing until
 ;     uart_flush (or uart_init): a stream with a hole is never handed over
-;     as whole, and a line held low no longer reads as a run of 0x00 bytes.
+;     as whole, and a line held low never reads as a run of 0x00 bytes.
 ;
 ;   uart_init        Port A as output, TX and CTS high, forget a kept byte,
 ;                    clear uart_rx_errors. Leaves port A (R14) selected.

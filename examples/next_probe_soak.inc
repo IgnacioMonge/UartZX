@@ -443,7 +443,6 @@ probe_soak_line_end:
     ld (hl), 0
     xor a
     ld (probe_soak_line_size), a
-    ld hl, probe_line_buffer
     ld de, probe_send_ok
     call probe_equal
     jr nz, probe_soak_line_error
@@ -452,7 +451,6 @@ probe_soak_line_end:
     ret
 probe_soak_line_error:
     IFDEF PROBE_BATTERY
-    ld hl, probe_line_buffer
     ld de, probe_batch_closed
     call probe_equal
     jr nz, probe_batch_line_connect
@@ -460,7 +458,6 @@ probe_soak_line_error:
     ld (probe_batch_closed_seen), a
     ret
 probe_batch_line_connect:
-    ld hl, probe_line_buffer
     ld de, probe_connected
     call probe_equal
     jr nz, probe_batch_line_error
@@ -469,7 +466,6 @@ probe_batch_line_connect:
     ret
 probe_batch_line_error:
     ENDIF
-    ld hl, probe_line_buffer
     ld de, probe_error
     call probe_equal
     ret nz

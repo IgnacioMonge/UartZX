@@ -118,7 +118,6 @@ probe_connect_wait:
     jr nz, probe_client_ready
     call probe_line
     jp c, probe_abort
-    ld hl, probe_line_buffer
     ld de, probe_connected
     call probe_equal
     jr nz, probe_connect_wait
@@ -342,23 +341,23 @@ probe_line_end:
     xor a
     ld (hl), a
     ret
-probe_equal:
+probe_equal:                    ; DE = expected text, Z=1 if the line matches
+    ld hl, probe_line_buffer
+probe_equal_next:
     ld a, (de)
     cp (hl)
     ret nz
     inc hl
     inc de
     or a
-    jr nz, probe_equal
+    jr nz, probe_equal_next
     ret
 probe_wait_ok:
     call probe_line
     ret c
-    ld hl, probe_line_buffer
     ld de, probe_ok
     call probe_equal
     ret z
-    ld hl, probe_line_buffer
     ld de, probe_connected
     call probe_equal
     jr nz, probe_wait_error
@@ -366,11 +365,9 @@ probe_wait_ok:
     ld (probe_connected_seen), a
     jr probe_wait_ok
 probe_wait_error:
-    ld hl, probe_line_buffer
     ld de, probe_send_ok
     call probe_equal
     ret z
-    ld hl, probe_line_buffer
     ld de, probe_error
     call probe_equal
     jr z, probe_wait_failed

@@ -370,15 +370,12 @@ probe_blocks_wait_send:
     ld a, (uart_rx_errors)
     or a
     jr nz, probe_blocks_wait_failed
-    ld hl, probe_line_buffer
     ld de, probe_send_ok
     call probe_equal
     ret z
-    ld hl, probe_line_buffer
     ld de, probe_error
     call probe_equal
     jr z, probe_blocks_wait_failed
-    ld hl, probe_line_buffer
     ld de, probe_batch_closed
     call probe_equal
     jr nz, probe_blocks_wait_send
@@ -417,7 +414,6 @@ probe_blocks_rx_quiet_line:
     or a
     jr z, probe_blocks_rx_quiet_poll
     ld (hl), 0
-    ld hl, probe_line_buffer
     ld de, probe_send_ok
     call probe_equal
     jr nz, probe_blocks_wait_failed
