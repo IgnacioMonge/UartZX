@@ -1,6 +1,8 @@
 ; Optional divMMC / ZX-Uno TX attempt. Include after divmmc_fast.inc, the
 ; compatible core or the full driver. With divmmc_fast_open.inc place its
-; failure destination first. Uses the existing uart_tx_failed byte.
+; failure destination first. When this is the only single-byte transmitter,
+; divmmc_core_try.inc drops the blocking writer. Uses the existing
+; uart_tx_failed byte.
 ; L = byte. CF=0 accepted. On CF=1, Z=1 means previous failure (no I/O).
 ; CF=1/Z=0 means TX busy: S=1 if RX was ready, BC=ZXUNO_REG. The byte
 ; stays in the UART. With room and exclusive RX access, use uart_read_sampled.

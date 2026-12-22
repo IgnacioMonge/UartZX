@@ -69,6 +69,10 @@ from its first release.
 - A dated survey of other published Spectrum UART drivers in
   [docs/external-comparisons.md](docs/external-comparisons.md#7-survey-of-other-published-drivers-2026-12-07),
   marked as unpinned and unverified against raw source.
+- `divmmc_core_try.inc`: the fast divMMC core without the blocking
+  `uart_write_fast`, for applications whose only single-byte transmitter is
+  `uart_try_write_fast`. Together they take 59 B, 24 B less than with the
+  blocking writer. [Integration](docs/integration.md#includes-abi-and-placement)
 - `next_core_try.inc`: the Next core without the blocking `uart_write`, for
   applications whose only single-byte transmitter is `uart_try_write`. With
   `next_try_write.inc` it takes 175 B versus 233 B with the blocking writer.

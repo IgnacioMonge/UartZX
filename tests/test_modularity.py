@@ -14,6 +14,7 @@ from ay_model import AyUart
 BSS = 0xC000
 CORE = {"divmmc": 77, "next": 201, "ay": 332}
 NEXT_CORE_TRY = 143  # next_core.inc without the blocking writer
+DIVMMC_CORE_TRY = 34  # divmmc_fast_open.inc without the blocking writer
 COMPLETE = {"divmmc": 167, "next": 359, "ay": 435}
 ALL = {"divmmc": 216, "next": 820, "ay": 585}
 STATE = {"divmmc": 1, "next": 3, "ay": 3}
@@ -145,6 +146,23 @@ class Modularity(unittest.TestCase):
         self.check_configuration(
             "next", ("next_core_try.inc", "next_try_write.inc"), NEXT_CORE_TRY + 32,
             entries=("uart_init", "uart_read", "uart_try_write"),
+        )
+
+    def test_divmmc_core_try_drops_only_the_blocking_writer(self):
+        # State first, so both cores address it alike.
+        core = Driver(("divmmc_vars.inc", "divmmc_fast_open.inc", "divmmc_tx_fail.inc"), NoUart())
+        lean = Driver(("divmmc_vars.inc", "divmmc_core_try.inc", "divmmc_try_write_fast.inc"), NoUart())
+        c, t = core.symbols, lean.symbols
+        start = c["uart_init"]
+        self.assertEqual(c["uart_write_fast"] - start, DIVMMC_CORE_TRY)
+        self.assertEqual(bytes(lean.m.memory[start:start + DIVMMC_CORE_TRY]),
+                         bytes(core.m.memory[start:start + DIVMMC_CORE_TRY]))
+        self.assertEqual(t["uart_try_write_fast"] - start, DIVMMC_CORE_TRY)
+        self.assertNotIn("uart_write_fast", t)
+        self.check_configuration(
+            "divmmc", ("divmmc_core_try.inc", "divmmc_try_write_fast.inc"),
+            DIVMMC_CORE_TRY + LEAVES["divmmc"]["try_write_fast"],
+            entries=("uart_init", "uart_read", "uart_try_write_fast"),
         )
 
     def test_minimal_safety_does_not_depend_on_optional_code(self):

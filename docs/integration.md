@@ -111,7 +111,8 @@ replacement: RX service, gap marking and recovery still need integration.
 
 The compatible `<backend>_core.inc`, `<backend>.inc` and `send.inc` retain their
 public entries and register contracts. divMMC has one transmission algorithm,
-kept in two files that a test holds byte for byte alike: `divmmc_fast.inc`
+kept in two files that a test holds byte for byte alike, as it does the
+shared part of `divmmc_core_try.inc`: `divmmc_fast.inc`
 ends in the jump to the failure destination, `divmmc_fast_open.inc` runs
 into whatever follows it. Neither includes another file, so the fast
 selection still builds without an include path. The compatible core
@@ -125,6 +126,7 @@ options, indirect calls or preprocessor feature combinations; the optional
 |---|---|---:|
 | `divmmc_fast_open.inc` | `uart_init`, `uart_read`, `uart_read_raw`, `uart_write_fast` (L); a TX timeout runs into the next include | 58 B |
 | `divmmc_fast.inc` | The same, closed with `jp uart_tx_fail` | 61 B |
+| `divmmc_core_try.inc` | `uart_init`, `uart_read`, `uart_read_raw`: the same code without `uart_write_fast`, for programs that send only with `uart_try_write_fast` | 34 B |
 | `divmmc_tx_fail.inc` | Default `uart_tx_fail`: latch 1, CF=1 | 7 B |
 | `divmmc_write.inc` | `uart_write` (A), preserves A/BC/DE/HL | 12 B |
 | `divmmc_try_write_fast.inc` | `uart_try_write_fast` (L), one TX attempt, reports pending RX when busy | 25 B |
@@ -137,6 +139,9 @@ For the default destination, `divmmc_fast_open.inc` with `divmmc_tx_fail.inc`
 as the very next include saves the 3-byte jump (65 B in all). Nothing else
 may come between the two: after 256 busy samples the open core executes
 whatever follows it.
+If `uart_try_write_fast` is the only single-byte transmitter, select
+`divmmc_core_try.inc` instead: 59 B with `divmmc_try_write_fast.inc`. It needs
+no failure destination, because it has no blocking writer that times out.
 Include `divmmc_write.inc` only if an A-input caller or the generic string/block
 helpers needs it. The L input is native, so an L caller needs no adapter.
 The fast selection alone intentionally has no `uart_write` label. Both
@@ -312,6 +317,8 @@ includes. For a Classic build with the stock failure handler, use
 If your driver already includes `divmmc_try_write_fast.inc` and defines
 `uart_tx_failed`, add only the duplex include in the same module. The stock
 build above assembles to 247 B of code and one byte of writable state.
+If nothing calls `uart_write_fast`, `divmmc_core_try.inc` replaces the first
+two includes and leaves 216 B.
 
 The filename is historical. The fast loop checks RX and TX separately
 so that each poll sees its own ready bit.
