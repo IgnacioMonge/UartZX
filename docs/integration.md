@@ -527,15 +527,40 @@ while polling for a second byte. An initially empty FIFO costs 86 and 66 T
 respectively. A full, already queued 256-byte block takes 16434 and 15680 T,
 excluding interrupts and hardware wait states.
 
-At 28 MHz and 2 Mbaud the budget is 140 T per simultaneous RX/TX byte pair.
-For two bytes each way, `uart_read_block_now` uses 128 T and
-`uart_write_block_fast` uses 117 T in their steady loops. That leaves
+At 28 MHz and 2 Mbaud the budget is 140 T per simultaneous RX/TX byte pair
+on the wire (`10 × divisor` = 140–170 T across `NextReg 0x11` indices `0..7`).
+For two bytes each way in the zero-wait Z80 model, `uart_read_block_now` uses
+128 T and `uart_write_block_fast` uses 117 T in their steady loops. That leaves
 35 T out of 280 for calls, setup, waits and processing.
 In `test_fast_duplex_with_pending_input`, 480 B were queued before 32 KiB of
 new input and 32 KiB of output. Draining up to 128 B before each 128 B send
 preserved the stream with 17 T per CALL and 100 T extra work per iteration.
 Sending the first block before draining lost input. This is a finite model
 test with no CTS stalls or physical waits.
+
+On Next core `3.02.03` (`b047011`, [28 MHz wait states](hardware.md#28-mhz-wait-states-and-2-mbaud-rx-budget)),
+every SRAM or Bank 5 read (`cpu_rd_n = '0'`, both M1 opcode fetches and
+operand/data reads) adds `+1 T` at 28 MHz (`cpu_speed = "11"`):
+`uart_read_block_now` rises from 64 model T/byte to 78 calculated T/byte
+(`64 + 14` memory reads). Inline byte-by-byte RX loops that add per-byte work
+such as inline CRC table lookups or bitwise updates can cross the 140 T/byte
+wire budget once those wait states apply and overflow the 512-byte RX FIFO
+without RTS/CTS.
+
+For tight-budget consumers without hardware flow control or `zxnDMA` (`0x6B`),
+`next_read_near_full.inc` (`34 B`, `0 B` extra RAM) exports
+`uart_read_near_full`: it rejects entry if `uart_rx_errors != 0` or if
+`UART_RX_NEAR_FULL` (`0x08`, `>= 384 B`) is clear, drains `B` (`1..255`,
+`0 = 256`) bytes via `INI` at 34 model T/byte (41 calculated T/byte on core
+`3.02.03`) without per-byte status polling, `DI`, or `0x6B`, and re-samples
+`0x133B` once at the end to latch any mid-burst overflow/framing error.
+`UART_RX_NEAR_FULL` is exported by `next_core.inc` (and `next_core_try.inc`).
+
+| RX burst / immediate leaf | Code | Model T/B | 28 MHz calc T/B (3.02.03) | `DI` / `0x6B` | Validation status |
+|---|---:|---:|---:|---|---|
+| `uart_read_block_now` (`next_read_block_now.inc`) | 30 B | 64 | 78 | No / No | Model only (30 B rewrite postdates 2026-12-01 HW run) |
+| `uart_read_near_full` (`next_read_near_full.inc`) | 34 B | 34 | 41 | No / No | Model only (physical Next HW pending) |
+| `uart_dma_read_block` (`next_dma_block.inc`) | 105 B | 470–483 setup | 6 bus (`dma.vhd` 3+3) + setup | Yes / Yes | 1.0.0 body (`123 B`) verified on 3.02.04; 105 B rewrite model only |
 
 For RX progress **even when TX stalls**, preserve SpecTalkZX's scheduling
 outside the writer: service RX with room, attempt TX and publish RX faults.

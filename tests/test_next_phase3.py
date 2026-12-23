@@ -192,6 +192,38 @@ class NextPhase3(unittest.TestCase):
                 for sym in pubs:
                     self.assertIn(sym, symbols)
 
+    def test_rx_near_full_core_export_combines_cleanly_without_redefinition(self):
+        cases = (
+            ("full_combo", ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
+                            "next_ring256_fast.inc", "next_dma_block.inc", "next_im2_ring.inc",
+                            "next_read_near_full.inc"),
+             ("next_vars.inc", "ring256_vars.inc"),
+             CORE["next"] + 30 + 115 + 57 + 105 + 91 + 34, 6),
+            ("try_combo", ("next_core_try.inc", "next_dma_block.inc", "next_read_near_full.inc"),
+             ("next_vars.inc",),
+             143 + 105 + 34, 3),
+        )
+        for name, code_parts, var_parts, expected_code, expected_bss in cases:
+            with self.subTest(combo=name), tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                includes = [source(p) for p in code_parts + var_parts]
+                sj = sjasmplus(tmp, "sj", includes)
+                z80 = z80asm(tmp, "z80", includes)
+                self.assertEqual(sj, z80)
+                self.assertEqual(len(sj), expected_code + expected_bss)
+
+        # Verify exact individual core/DMA/BSS byte budgets stayed unchanged.
+        for parts, expected in (
+            (("next_core.inc", "next_vars.inc"), CORE["next"] + STATE["next"]),
+            (("next_core.inc", "next_dma_block.inc", "next_vars.inc"), CORE["next"] + 105 + STATE["next"]),
+        ):
+            with self.subTest(parts=parts), tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                includes = [source(p) for p in parts]
+                sj = sjasmplus(tmp, "sj", includes)
+                self.assertEqual(sj, z80asm(tmp, "z80", includes))
+                self.assertEqual(len(sj), expected)
+
     def test_dma_read_burst_clamp_tail_and_gates(self):
         uart = ZxnDmaNextUart()
         d = Driver(("next_core.inc", "next_read_block_now.inc", "next_dma_block.inc", "next_vars.inc"), uart)

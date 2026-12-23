@@ -18,7 +18,8 @@ BAUDS = (9600, 19200, 38400, 57600, 230400, 460800, 576000, 921600, 1152000, 200
 PARTS = (
     ("next.inc",)
     + tuple(f"next_baud_{baud}.inc" for baud in BAUDS)
-    + ("next_read_block_now.inc", "next_write_block.inc", "next_flush_budget.inc", "next_try_write.inc",
+    + ("next_read_block_now.inc", "next_read_near_full.inc", "next_write_block.inc",
+       "next_flush_budget.inc", "next_try_write.inc",
        "next_tx_idle.inc", "next_baud_khz.inc", "next_flow.inc",
        "send.inc", "next_vars.inc")
 )
@@ -1163,6 +1164,208 @@ class Next(unittest.TestCase):
         self.assertEqual(result[:3], (False, 1024, 0))
         self.assertGreater(uart.full_seen, 0)
         self.assertLessEqual(fast, 134628)  # a9d86f0 including waits
+
+    def test_read_near_full_drains_cleanly_without_dma_or_iff_change(self):
+        class PortGuardUart(NextUart):
+            def __init__(self):
+                super().__init__()
+                self.outs = []
+
+            def out(self, port, value):
+                self.outs.append((port, value))
+                super().out(port, value)
+
+        payload = bytes((i * 11 + 5) & 0xFF for i in range(400))
+        for queued, room, n in ((384, 0, 256), (400, 0, 256), (384, 1, 1), (400, 100, 100)):
+            for iff in (False, True):
+                with self.subTest(queued=queued, room=room, iff=iff):
+                    uart = PortGuardUart()
+                    d = Driver(PARTS, uart)
+                    uart.feed(payload[:queued])
+                    d.m.memory[BUFFER + n] = 0xA5
+                    d.m.memory[STACK - 16 : STACK] = bytes([0xA5]) * 16
+                    d.m.iff1 = d.m.iff2 = iff
+                    d.io = 0
+                    took = d.call("uart_read_near_full", hl=BUFFER, b=room, e=0x5A,
+                                  ix=0x1234, iy=0x5678)
+                    self.assertEqual(
+                        (d.carry, bool(d.m.f & 0x40), d.m.a, d.m.hl, d.m.d,
+                         d.m.e, d.m.ix, d.m.iy, d.m.sp, d.m.iff1, d.m.iff2),
+                        (True, True, 0, BUFFER + n, 0,
+                         0x5A, 0x1234, 0x5678, STACK + 2, iff, iff),
+                    )
+                    self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + n]), payload[:n])
+                    self.assertEqual(d.m.memory[BUFFER + n], 0xA5)
+                    self.assertEqual(bytes(d.m.memory[STACK - 16 : STACK]), bytes([0xA5]) * 16)
+                    self.assertEqual(bytes(b for b, _ in uart.fifo), payload[n:queued])
+                    self.assertEqual((self.errors(d), d.io, took, uart.outs, uart.errors),
+                                     (0, n + 2, 34 * n + 117, [], []))
+
+    def test_read_near_full_refuses_cleanly_below_threshold(self):
+        class PortGuardUart(NextUart):
+            def __init__(self):
+                super().__init__()
+                self.outs = []
+
+            def out(self, port, value):
+                self.outs.append((port, value))
+                super().out(port, value)
+
+        for queued in (0, 1, 383):
+            payload = bytes((i * 7 + 3) & 0xFF for i in range(queued))
+            for room in (0, 64):
+                for iff in (False, True):
+                    with self.subTest(queued=queued, room=room, iff=iff):
+                        uart = PortGuardUart()
+                        d = Driver(PARTS, uart)
+                        uart.feed(payload)
+                        d.m.memory[BUFFER] = 0xA5
+                        d.m.iff1 = d.m.iff2 = iff
+                        d.io = 0
+                        took = d.call("uart_read_near_full", hl=BUFFER, b=room, e=0x5A,
+                                      ix=0x1234, iy=0x5678)
+                        self.assertEqual(
+                            (d.carry, bool(d.m.f & 0x40), d.m.a, d.m.hl, d.m.d,
+                             d.m.e, d.m.ix, d.m.iy, d.m.sp, d.m.iff1, d.m.iff2),
+                            (False, True, 0, BUFFER, room,
+                             0x5A, 0x1234, 0x5678, STACK + 2, iff, iff),
+                        )
+                        self.assertEqual(d.m.memory[BUFFER], 0xA5)
+                        self.assertEqual(bytes(b for b, _ in uart.fifo), payload)
+                        self.assertEqual((self.errors(d), d.io, took, uart.outs, uart.errors),
+                                         (0, 1, 66, [], []))
+
+    def test_read_near_full_aborts_immediately_when_error_already_latched(self):
+        for err in (OVERFLOW, FRAMING, OVERFLOW | FRAMING):
+            for room in (0, 64):
+                with self.subTest(err=err, room=room):
+                    uart = self.uart
+                    d = self.d
+                    uart.fifo.clear()
+                    uart.arrivals.clear()
+                    uart.feed(bytes(400))
+                    uart._advance()
+                    d.m.memory[d.symbols["uart_rx_errors"]] = err
+                    d.m.memory[BUFFER] = 0xA5
+                    d.m.iff1 = d.m.iff2 = True
+                    d.io = 0
+                    took = d.call("uart_read_near_full", hl=BUFFER, b=room, e=0x5A,
+                                  ix=0x1234, iy=0x5678)
+                    self.assertEqual(
+                        (d.carry, bool(d.m.f & 0x40), d.m.a, d.m.hl, d.m.d,
+                         d.m.e, d.m.ix, d.m.iy, d.m.iff1, d.m.iff2),
+                        (False, False, err, BUFFER, room,
+                         0x5A, 0x1234, 0x5678, True, True),
+                    )
+                    self.assertEqual((d.m.memory[BUFFER], len(uart.fifo), self.errors(d),
+                                      d.io, took, uart.errors),
+                                     (0xA5, 400, err, 0, 32, []))
+
+    def test_read_near_full_classifies_all_status_bit_combinations(self):
+        uart, d = self.uart, self.d
+        orig_inp = NextUart.inp
+        for status in range(256):
+            with self.subTest(status=status):
+                uart.fifo.clear()
+                uart.arrivals.clear()
+                uart.overflow = uart.framing = False
+                d.m.memory[d.symbols["uart_rx_errors"]] = 0
+                d.m.memory[BUFFER] = 0xA5
+                d.io = 0
+                reads = [0]
+
+                def sweep_inp(port, s=status, count=reads):
+                    if port == 0x133B:
+                        count[0] += 1
+                        return s if count[0] == 1 else 0x00
+                    return orig_inp(uart, port)
+
+                uart.inp = sweep_inp
+                if (status & (OVERFLOW | FRAMING | 0x08)) == 0x08:
+                    uart.feed(bytes(range(16)))
+                    uart._advance()
+                    took = d.call("uart_read_near_full", hl=BUFFER, b=16)
+                    self.assertEqual(
+                        (d.carry, bool(d.m.f & 0x40), d.m.a, d.m.hl, d.m.d,
+                         self.errors(d), d.io, took, len(uart.fifo)),
+                        (True, True, 0, BUFFER + 16, 0,
+                         0, 18, 34 * 16 + 117, 0),
+                    )
+                    self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 16]), bytes(range(16)))
+                elif status & (OVERFLOW | FRAMING):
+                    err = status & (OVERFLOW | FRAMING)
+                    took = d.call("uart_read_near_full", hl=BUFFER, b=16)
+                    self.assertEqual(
+                        (d.carry, bool(d.m.f & 0x40), d.m.a, d.m.hl, d.m.d,
+                         self.errors(d), d.io, took, d.m.memory[BUFFER]),
+                        (False, False, err, BUFFER, 16, err, 1, 179, 0xA5),
+                    )
+                else:
+                    took = d.call("uart_read_near_full", hl=BUFFER, b=16)
+                    self.assertEqual(
+                        (d.carry, bool(d.m.f & 0x40), d.m.a, d.m.hl, d.m.d,
+                         self.errors(d), d.io, took, d.m.memory[BUFFER]),
+                        (False, True, 0, BUFFER, 16, 0, 1, 66, 0xA5),
+                    )
+                self.assertEqual(uart.errors, [])
+
+    def test_read_near_full_detects_mid_burst_errors_on_final_resample(self):
+        payload = bytes((i * 13 + 7) & 0xFF for i in range(400))
+        for trigger in (1, 128, 256):
+            for err in (OVERFLOW, FRAMING, OVERFLOW | FRAMING):
+                with self.subTest(trigger=trigger, err=err):
+                    class MidBurstErrorUart(NextUart):
+                        def __init__(self):
+                            super().__init__()
+                            self.rx_reads = 0
+
+                        def inp(self, port):
+                            val = super().inp(port)
+                            if port == 0x143B:
+                                self.rx_reads += 1
+                                if self.rx_reads == trigger:
+                                    if err & OVERFLOW:
+                                        self.overflow = True
+                                    if err & FRAMING:
+                                        self.framing = True
+                            return val
+
+                    uart = MidBurstErrorUart()
+                    d = Driver(PARTS, uart)
+                    uart.feed(payload)
+                    d.io = 0
+                    took = d.call("uart_read_near_full", hl=BUFFER, b=0)
+                    self.assertEqual(
+                        (d.carry, bool(d.m.f & 0x40), d.m.a, d.m.hl, d.m.d,
+                         self.errors(d), d.io, took),
+                        (False, False, err, BUFFER + 256, 0,
+                         err, 258, 34 * 256 + 186),
+                    )
+                    self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 256]), payload[:256])
+                    self.assertFalse(uart.overflow or uart.framing)
+                    d.io = 0
+                    d.call("uart_read_near_full", hl=BUFFER, b=0)
+                    self.assertEqual((d.carry, bool(d.m.f & 0x40), d.io), (False, False, 0))
+                    d.call("uart_read")
+                    self.assertEqual((d.carry, d.io), (False, 0))
+                    self.assertEqual(uart.errors, [])
+
+        # Real arrival-driven overflow mid-burst (512 B queued, +1 arrival after entry poll).
+        uart = NextUart()
+        d = Driver(PARTS, uart)
+        full_fifo = bytes(i & 0xFF for i in range(512))
+        uart.feed(full_fifo)
+        d.elapsed = 0
+        uart.arrivals.append((60, 0xEE))  # arrives after entry IN (T=48), before first INI (T=78)
+        d.io = 0
+        took = d.call("uart_read_near_full", hl=BUFFER, b=0)
+        self.assertEqual(
+            (d.carry, bool(d.m.f & 0x40), d.m.a, d.m.hl, d.m.d,
+             self.errors(d), d.io, took),
+            (False, False, OVERFLOW, BUFFER + 256, 0, OVERFLOW, 258, 34 * 256 + 186),
+        )
+        self.assertEqual(bytes(d.m.memory[BUFFER : BUFFER + 256]), full_fifo[:256])
+        self.assertEqual(uart.errors, [])
 
 
 if __name__ == "__main__":

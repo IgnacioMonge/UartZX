@@ -191,6 +191,7 @@ Chaque feuille optionnelle ajoute les octets ci-dessous et **0 B** de RAM suppl�
 | `next_dma_block.inc` / `uart_dma_read_block` | — | `105 B` | — | Rafales RX `zxnDMA` (`384 B` si `RX_NEAR_FULL` ; RX uniquement) |
 | `next_im2_ring.inc` / `uart_im2_*` | — | `91 B` | — | ISR Hardware IM2 UART0 RX avec Early-RETI (`core >= 3.02.00`) |
 | `next_read_block_now.inc` / `uart_read_block_now` | — | `30 B` | — | Draine jusqu'à `B` octets, rend la main dès FIFO vide |
+| `next_read_near_full.inc` / `uart_read_near_full` | — | `34 B` | — | Rafale CPU seule (`<= 256 B` si `RX_NEAR_FULL`, `34 T/octet` modèle, sans `DI`/`0x6B`) |
 | `next_write_block.inc` / `uart_write_block_fast` | — | `80 B` | — | Envoi bloc CPU rapide ([`117 T`](docs/design.md#block-and-ring-costs) par paire si la FIFO a de la place, hors wait states Next) |
 | `next_try_write.inc` / `uart_try_write` | — | `32 B` | — | Sonde TX unique non bloquante |
 | `next_flush_budget.inc` / `uart_flush_budget` | — | `51 B` | — | Purge de récupération bornée par échantillons |
@@ -209,7 +210,7 @@ Chaque feuille optionnelle ajoute les octets ci-dessous et **0 B** de RAM suppl�
 | Noyau divMMC sans écriture bloquante (`divmmc_core_try.inc` + `divmmc_try_write_fast.inc`) | `59 + 1 B` | — | — |
 | Noyau Next sans écriture bloquante (`next_core_try.inc` + `next_try_write.inc`) | — | `175 + 3 B` | — |
 | Complet compatible (`<backend>.inc`) | `167 + 1 B` | `359 + 3 B` | `435 + 3 B` |
-| Complet + `send.inc` + toutes options/tables/vitesse | `216 + 1 B` | `820 + 3 B` (polling) | `585 + 3 B` |
+| Complet + `send.inc` + toutes options/tables/vitesse | `216 + 1 B` | `854 + 3 B` (polling) | `585 + 3 B` |
 
 ### Contrats et limites par backend
 

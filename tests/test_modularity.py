@@ -16,13 +16,14 @@ CORE = {"divmmc": 77, "next": 201, "ay": 332}
 NEXT_CORE_TRY = 143  # next_core.inc without the blocking writer
 DIVMMC_CORE_TRY = 34  # divmmc_fast_open.inc without the blocking writer
 COMPLETE = {"divmmc": 167, "next": 359, "ay": 435}
-ALL = {"divmmc": 216, "next": 820, "ay": 585}
+ALL = {"divmmc": 216, "next": 854, "ay": 585}
 STATE = {"divmmc": 1, "next": 3, "ay": 3}
 LEAVES = {
     "divmmc": {"ready": 12, "flush": 12, "read_block": 66, "try_write_fast": 25},
     "next": {"ready": 19, "flush": 51, "read_block": 57, "reset": 23,
              "esp_reset": 31, "baud_9600": 16, "try_write": 32, "flush_budget": 51,
-             "tx_idle": 20, "baud_khz": 32, "flow": 32, "read_block_now": 30},
+             "tx_idle": 20, "baud_khz": 32, "flow": 32, "read_block_now": 30,
+             "read_near_full": 34},
     "ay": {"ready": 11, "flush": 38, "read_block": 11},
 }
 
@@ -70,7 +71,8 @@ class Modularity(unittest.TestCase):
             self.assertEqual(len(blocks[ORG]), code + 3 * len(entries) + 1)  # the caller
             self.assertEqual(len(blocks[BSS]), STATE[backend])
             for label in ("uart_ready", "uart_flush", "uart_read_block", "uart_try_write_fast",
-                          "uart_read_block_now", "uart_try_write", "uart_flush_budget", "uart_tx_idle",
+                          "uart_read_block_now", "uart_read_near_full", "uart_try_write",
+                          "uart_flush_budget", "uart_tx_idle",
                           "uart_flow_enable", "uart_flow_disable",
                           "uart_esp_reset", "uart_init_keep_mixer",
                           "uart_write_string", "uart_write_block"):
@@ -105,7 +107,8 @@ class Modularity(unittest.TestCase):
                     self.assertNotIn("uart_try_write_fast", d.symbols)
                     if mode:
                         for label in ("uart_ready", "uart_flush", "uart_read_block",
-                                      "uart_read_block_now", "uart_try_write", "uart_flush_budget",
+                                      "uart_read_block_now", "uart_read_near_full", "uart_try_write",
+                                      "uart_flush_budget",
                                       "uart_flow_enable", "uart_flow_disable",
                                       "uart_esp_reset", "uart_init_keep_mixer"):
                             self.assertNotIn(label, d.symbols)

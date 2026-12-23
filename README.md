@@ -191,6 +191,7 @@ Each optional code leaf adds the bytes below and **0 B** of extra RAM unless not
 | `next_dma_block.inc` / `uart_dma_read_block` | — | `105 B` | — | `zxnDMA` RX bursts (`384 B` when `RX_NEAR_FULL`; RX-only) |
 | `next_im2_ring.inc` / `uart_im2_*` | — | `91 B` | — | Hardware IM2 UART0 RX ring ISR with Early-RETI (`core >= 3.02.00`) |
 | `next_read_block_now.inc` / `uart_read_block_now` | — | `30 B` | — | Drains up to `B` bytes, returns on first empty FIFO |
+| `next_read_near_full.inc` / `uart_read_near_full` | — | `34 B` | — | CPU-only burst (`<= 256 B` when `RX_NEAR_FULL`, `34 T/byte` model, no `DI`/`0x6B`) |
 | `next_write_block.inc` / `uart_write_block_fast` | — | `80 B` | — | Fast CPU block TX ([`117 T`](docs/design.md#block-and-ring-costs) per ready pair, before Next wait states) |
 | `next_try_write.inc` / `uart_try_write` | — | `32 B` | — | Non-blocking single TX probe |
 | `next_flush_budget.inc` / `uart_flush_budget` | — | `51 B` | — | Sample-budgeted recovery flush |
@@ -209,7 +210,7 @@ Each optional code leaf adds the bytes below and **0 B** of extra RAM unless not
 | divMMC core without blocking writer (`divmmc_core_try.inc` + `divmmc_try_write_fast.inc`) | `59 + 1 B` | — | — |
 | Next core without blocking writer (`next_core_try.inc` + `next_try_write.inc`) | — | `175 + 3 B` | — |
 | Compatible full include (`<backend>.inc`) | `167 + 1 B` | `359 + 3 B` | `435 + 3 B` |
-| Full + `send.inc` + all optional leaves/tables/speed | `216 + 1 B` | `820 + 3 B` (polling core) | `585 + 3 B` |
+| Full + `send.inc` + all optional leaves/tables/speed | `216 + 1 B` | `854 + 3 B` (polling core) | `585 + 3 B` |
 
 ### Backend contracts and limits
 

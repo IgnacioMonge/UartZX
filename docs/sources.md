@@ -45,7 +45,12 @@ revisions:
 - Next: 512-byte RX and 64-byte TX FIFOs; the status bits, with overflow
   and framing cleared by a read; select bits 6 and 4; frame bit 7 empties
   the FIFOs; divisor = system clock / baud; the NextReg `#11` clocks; NextReg
-  `#02` bit 7 resets the ESP and the expansion bus.
+  `#02` bit 7 resets the ESP and the expansion bus; at 28 MHz in core
+  3.02.03 (`zxnext.vhd:3169-3181`, `t80n.vhd:1741`,
+  `zxnext_top_issue4.vhd:1104-1115`), every SRAM/Bank 5 memory read adds +1 T
+  wait state while writes, I/O and Bank 7 BRAM reads add none; `device/dma.vhd`
+  resets WR1/WR2 port timing to 3 cycles per read/write (`6 T/byte` for
+  I/O->RAM bursts).
 - ZX-Uno: the status byte is `{data_received, txbusy, 6'h00}`, a data write
   while TX is busy is ignored, and `uart.v` fixes the rate at 115200 baud
   (`BPS`).

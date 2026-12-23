@@ -29,6 +29,7 @@ CASES = {
         (("uart_write_string", "uart_flow_disable", "uart_baud_460800", "uart_baud_khz_2000000"),
          ("next_core.inc", "send_string.inc", "next_flow.inc", "next_baud_460800.inc",
           "next_baud_khz.inc")),
+        (("uart_read_near_full",), ("next_core.inc", "next_read_near_full.inc")),
         (("uart_dma_read_block", "uart_write_block_fast", "uart_write_block", "uart_read_block",
           "uart_flush_budget", "uart_try_write", "uart_tx_idle", "uart_baud_2000000"),
          ("next_core.inc", "next_dma_block.inc", "next_write_block.inc", "send_block.inc",

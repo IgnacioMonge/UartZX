@@ -191,6 +191,7 @@ Jedes optionale Modul kostet die aufgeführten Code-Bytes und **0 B** zusätzlic
 | `next_dma_block.inc` / `uart_dma_read_block` | — | `105 B` | — | `zxnDMA`-RX-Bursts (`384 B` bei `RX_NEAR_FULL`; nur RX) |
 | `next_im2_ring.inc` / `uart_im2_*` | — | `91 B` | — | Hardware-IM2-UART0-RX-ISR mit Early-RETI (`Core >= 3.02.00`) |
 | `next_read_block_now.inc` / `uart_read_block_now` | — | `30 B` | — | Leert bis zu `B` Bytes, kehrt bei leerem FIFO zurück |
+| `next_read_near_full.inc` / `uart_read_near_full` | — | `34 B` | — | Reiner CPU-Burst (`<= 256 B` bei `RX_NEAR_FULL`, `34 T/Byte` Modell, ohne `DI`/`0x6B`) |
 | `next_write_block.inc` / `uart_write_block_fast` | — | `80 B` | — | Schneller CPU-Block-TX ([`117 T`](docs/design.md#block-and-ring-costs) pro Bytepaar bei freier FIFO, ohne Next-Waitstates) |
 | `next_try_write.inc` / `uart_try_write` | — | `32 B` | — | Nicht-blockierender Einzel-TX-Versuch |
 | `next_flush_budget.inc` / `uart_flush_budget` | — | `51 B` | — | Durch Abtastbudget begrenztes Flush |
@@ -209,7 +210,7 @@ Jedes optionale Modul kostet die aufgeführten Code-Bytes und **0 B** zusätzlic
 | divMMC-Kern ohne blockierendes Schreiben (`divmmc_core_try.inc` + `divmmc_try_write_fast.inc`) | `59 + 1 B` | — | — |
 | Next-Kern ohne blockierendes Schreiben (`next_core_try.inc` + `next_try_write.inc`) | — | `175 + 3 B` | — |
 | Voll kompatibel (`<backend>.inc`) | `167 + 1 B` | `359 + 3 B` | `435 + 3 B` |
-| Voll + `send.inc` + alle optionalen Module/Tabellen | `216 + 1 B` | `820 + 3 B` (Polling-Kern) | `585 + 3 B` |
+| Voll + `send.inc` + alle optionalen Module/Tabellen | `216 + 1 B` | `854 + 3 B` (Polling-Kern) | `585 + 3 B` |
 
 ### Verträge und Hardware-Grenzen
 

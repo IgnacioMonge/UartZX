@@ -183,6 +183,48 @@ reconfigurar la máquina, vuelve a inicializar con la comunicación detenida.
   con flujo a 115200 y 2000000. Sin flujo hubo desbordamiento. Este
   resultado confirma el frenado de RX en esa máquina.
 
+### Wait states a 28 MHz y presupuesto RX a 2 Mbaud
+
+Mantén separados los tiempos teóricos de cable, los T-states del modelo Z80
+sin esperas, el cálculo con wait states del core y las medidas físicas:
+
+- **Tiempo teórico de cable (8N1):** `10 × Fsys / baudios` equivale a
+  **140 T/byte** nominales a 28 MHz (`#11 = 0`, divisor `14`) y 2 Mbaud
+  (`10 × divisor` = 140–170 T/byte en `#11 = 0..7`). Bajo tráfico continuo
+  sin control de flujo, la FIFO RX de 512 bytes se llena en 71.680 T
+  (2,56 ms a 28 MHz).
+- **Regla de wait states a 28 MHz (verificada en el HDL del core 3.02.03 `b047011`):**
+  En [`zxnext.vhd`](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/blob/b047011d82bf3086f2b7db76451c6254506f5fe8/cores/zxnext/src/zxnext.vhd#L3169-3181),
+  [`t80n.vhd`](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/blob/b047011d82bf3086f2b7db76451c6254506f5fe8/cores/zxnext/src/cpu/t80n.vhd#L1741)
+  y [`zxnext_top_issue4.vhd`](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/blob/b047011d82bf3086f2b7db76451c6254506f5fe8/cores/zxnext/src/zxnext_top_issue4.vhd#L1104-1115),
+  las lecturas de SRAM usan el periodo completo de 28 MHz mientras que las
+  escrituras usan el reloj 5×28 MHz. La línea 3175 de `zxnext.vhd` inserta
+  **+1 wait state (+1 T)** en **cada ciclo de lectura de memoria**
+  (`cpu_rd_n = '0'`) a `cpu_speed = "11"` (28 MHz) hacia SRAM externa o BRAM
+  del banco 5 — abarcando tanto lecturas M1 de opcode (`+2 T` en prefijos
+  `ED`/`CB`/`DD`/`FD`) como lecturas no-M1 de operandos/datos (la línea 3174
+  comentada limitaba la espera a M1 o DMA). Las escrituras, los ciclos de E/S
+  y las lecturas en los primeros 8 KiB del banco 7 BRAM no activan `sram_wait_n`.
+- **Salvedad de core:** Las pruebas físicas de UartZX usaron core `3.02.04`
+  (misma familia 3.02.x; RTL no etiquetado aparte en `b047011`). El core
+  `3.03.03` documenta un modo de 28 MHz sin esperas (no presente en `b047011`).
+  Registra siempre el core y el modo activos al medir.
+- **Por qué un bucle inline byte a byte desborda sin RTS/CTS:** En un bucle
+  que sondea estado, lee RX, escribe en RAM y realiza trabajo extra por byte
+  (p. ej. un cálculo CRC inline con tabla o por bits), cada fetch de
+  instrucción, prefijo, inmediato y lectura de tabla en SRAM o banco 5 suma
+  `+1 T` en core 3.02.03 (~20–25 % sobre el modelo sin esperas). Un bucle de
+  115–125 T/byte de modelo supera el límite de 140 T/byte del cable al contar
+  wait states (el CRC bit a bit ya lo supera antes de esperas) y desborda la
+  FIFO de 512 B (`UART_RX_OVERFLOW`, `0x04`). Desacopla el drenaje en ráfaga
+  a RAM del CRC/parseo, o habilita RTS/CTS verificado en Issue 4/5.
+
+| Rutina (hoja) | Código | T/B modelo | T/B calc. 28 MHz (3.02.03) | `DI` / `0x6B` | Validación |
+|---|---:|---:|---:|---|---|
+| `uart_read_block_now` (`next_read_block_now.inc`) | 30 B | 64 | 78 (`64 + 14` lecturas) | No / No | Solo modelo (reescritura 30 B posterior a prueba HW 2026-12-01) |
+| `uart_read_near_full` (`next_read_near_full.inc`) | 34 B | 34 | 41 (`34 + 7` lecturas) | No / No | Solo modelo (pendiente Next físico) |
+| `uart_dma_read_block` (`next_dma_block.inc`) | 105 B | 470–483 prep. | 6 bus (`dma.vhd` 3+3) + prep. | Sí / Sí | Cuerpo 1.0.0 (`123 B`) verificado en 3.02.04; reescritura 105 B solo modelo |
+
 ## divMMC
 
 **Almacenamiento, firmware y puerto serie son capas distintas.** La interfaz

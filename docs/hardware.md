@@ -178,6 +178,47 @@ stopped. [2 Mbaud divisors](../src/next_baud_2000000.inc) · [Rate changes and E
   with flow at 115200 and 2000000. Both controls overflowed with flow off.
   This confirms RX backpressure on that machine.
 
+### 28 MHz wait states and 2 Mbaud RX budget
+
+Keep theoretical wire times, zero-wait Z80 model counts, core wait-state
+calculations and physical measurements separate:
+
+- **Theoretical wire time (8N1):** `10 × Fsys / baud` equals **140 T/byte**
+  nominal at 28 MHz (`#11 = 0`, divisor `14`) and 2 Mbaud (`10 × divisor` =
+  140–170 T/byte across `#11 = 0..7`). Under continuous input without flow
+  control, the 512-byte RX FIFO fills in 71,680 T (2.56 ms at 28 MHz).
+- **28 MHz wait-state rule (verified in core 3.02.03 HDL `b047011`):**
+  In [`zxnext.vhd`](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/blob/b047011d82bf3086f2b7db76451c6254506f5fe8/cores/zxnext/src/zxnext.vhd#L3169-3181),
+  [`t80n.vhd`](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/blob/b047011d82bf3086f2b7db76451c6254506f5fe8/cores/zxnext/src/cpu/t80n.vhd#L1741)
+  and [`zxnext_top_issue4.vhd`](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/blob/b047011d82bf3086f2b7db76451c6254506f5fe8/cores/zxnext/src/zxnext_top_issue4.vhd#L1104-1115),
+  SRAM reads allocate the entire 28 MHz period while writes use the 5×28 MHz
+  clock. Line 3175 of `zxnext.vhd` inserts **+1 wait state (+1 T)** on
+  **every memory read cycle** (`cpu_rd_n = '0'`) at `cpu_speed = "11"` (28 MHz)
+  targeting external SRAM or Bank 5 BRAM — covering both M1 opcode fetches
+  (`+2 T` on `ED`/`CB`/`DD`/`FD` prefixed instructions) and non-M1 operand/data
+  reads (note the commented-out line 3174 restricted waits to M1 or DMA).
+  Memory writes, I/O cycles and reads from the first 8 KiB of Bank 7 BRAM do
+  not assert `sram_wait_n`.
+- **Core caveat:** Physical UartZX runs used core `3.02.04` (same 3.02.x
+  architecture; RTL not separately tagged in `b047011`). Core `3.03.03` adds a
+  zero-wait 28 MHz mode (not in `b047011`). Always record the core revision
+  and active mode when measuring.
+- **Why inline byte-by-byte work overflows without RTS/CTS:** In a loop that
+  polls status, reads RX, writes RAM and computes per-byte work inline (for
+  example an inline CRC table lookup or bitwise update), every instruction
+  fetch, prefix, immediate and table read in SRAM or Bank 5 adds `+1 T` on
+  core 3.02.03 (~20–25% overhead over zero-wait Z80 counts). A loop at
+  115–125 model T/byte exceeds the 140 T/byte wire limit once wait states are
+  included (bitwise CRC already exceeds it before waits), steadily filling the
+  512-byte FIFO until `UART_RX_OVERFLOW` (`0x04`) latches. Decouple burst
+  drains into RAM from CRC/parsing, or enable verified RTS/CTS on Issue 4/5.
+
+| Routine (leaf) | Code | Model T/B | 28 MHz calc T/B (3.02.03) | `DI` / `0x6B` | Validation |
+|---|---:|---:|---:|---|---|
+| `uart_read_block_now` (`next_read_block_now.inc`) | 30 B | 64 | 78 (`64 + 14` reads) | No / No | Model only (30 B rewrite postdates 2026-12-01 HW run) |
+| `uart_read_near_full` (`next_read_near_full.inc`) | 34 B | 34 | 41 (`34 + 7` reads) | No / No | Model only (physical Next HW pending) |
+| `uart_dma_read_block` (`next_dma_block.inc`) | 105 B | 470–483 setup | 6 bus (`dma.vhd` 3+3) + setup | Yes / Yes | 1.0.0 body (`123 B`) verified on 3.02.04; 105 B rewrite model only |
+
 ## divMMC
 
 **Storage, firmware and serial I/O are separate layers.** A divMMC

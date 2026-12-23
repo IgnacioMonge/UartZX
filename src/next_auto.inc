@@ -45,6 +45,9 @@ uartzx_auto_im2 = 1
     IFUSED uart_read_block_now
         include "next_read_block_now.inc"
     ENDIF
+    IFUSED uart_read_near_full
+        include "next_read_near_full.inc"
+    ENDIF
     IFUSED uart_read_block
         include "next_read_block.inc"
     ENDIF

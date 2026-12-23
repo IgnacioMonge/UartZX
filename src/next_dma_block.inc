@@ -28,7 +28,6 @@
 ;                         Fall back to uart_read_block_now for < 384 B tails.
 ;                         Destroys A, DE; preserves IX, IY, IFF.
 
-UART_RX_NEAR_FULL    EQU 0x08
 UART_DMA_RX_MAX      EQU 384
 
 UART_DMA_PORT        EQU 0x6B

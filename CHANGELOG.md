@@ -9,6 +9,25 @@ from its first release.
 
 ### Added
 
+- Exported `UART_RX_NEAR_FULL EQU 0x08` in `src/next_core.inc` (and
+  `src/next_core_try.inc` / `bindings/z88dk/lib/uartzx_syms.inc`) and removed
+  the duplicate definition from `src/next_dma_block.inc`, keeping `next_core.inc`
+  (`201 B`), `next_dma_block.inc` (`105 B`) and `next_vars.inc` (`3 B`)
+  unchanged.
+- Optional CPU-only `RX_NEAR_FULL` RX burst leaf
+  (`src/next_read_near_full.inc`, `uart_read_near_full`, `34 B` code, `0 B`
+  extra RAM) for consumers without hardware flow control or `zxnDMA` (`0x6B`).
+  Drains `1..255` (`0 = 256`) bytes at `34 T/byte` in the zero-wait Z80 model
+  (`8,821 T` clean 256 B burst) without masking interrupts, and re-samples
+  `0x133B` after the burst to catch mid-burst overflow/framing faults. Model
+  verified only; physical Next hardware run pending.
+- Documented the Next 28 MHz / 2 Mbaud RX budget and wait-state rules in
+  [docs/hardware.md](docs/hardware.md#28-mhz-wait-states-and-2-mbaud-rx-budget),
+  [docs/hardware.es.md](docs/hardware.es.md#wait-states-a-28-mhz-y-presupuesto-rx-a-2-mbaud)
+  and [docs/integration.md](docs/integration.md#simultaneous-next-rx-and-tx)
+  against primary FPGA HDL (`b047011`, core `3.02.03`), separating wire time
+  (`140 T/byte` nominal), zero-wait Z80 model T-states and core `3.02.03`
+  SRAM/Bank 5 read wait states (`+1 T` per memory read cycle).
 - [Hardware reference](docs/hardware.md) in English and [Spanish](docs/hardware.es.md)
   covering ZX revisions, Next KS1–KS3 and divMMC variants. The repository
   instructions require checking the hardware before timing or baud changes.

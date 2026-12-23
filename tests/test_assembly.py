@@ -25,6 +25,7 @@ BACKENDS = {
         "next_baud_1152000.inc",
         "next_baud_2000000.inc",
         "next_read_block_now.inc",
+        "next_read_near_full.inc",
         "next_write_block.inc",
         "next_try_write.inc",
         "next_flush_budget.inc",

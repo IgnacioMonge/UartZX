@@ -98,6 +98,7 @@ UART_FRAME          EQU 0x163B
 UART_RX_READY       EQU 0x01
 UART_TX_FULL        EQU 0x02
 UART_RX_OVERFLOW    EQU 0x04
+UART_RX_NEAR_FULL   EQU 0x08
 UART_RX_FRAMING     EQU 0x40
 UART_ERROR_MASK     EQU 0x44    ; the two bits a status read destroys
 UART_STATUS_MASK    EQU 0x47    ; errors, TX full, RX ready
