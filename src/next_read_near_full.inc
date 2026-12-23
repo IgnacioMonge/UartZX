@@ -5,6 +5,14 @@
 ; (port 0x6B) and with tight code budgets. Uses plain Z80 opcodes only, adds
 ; 0 B of BSS state, never touches port 0x6B and never disables interrupts.
 ;
+; Single RX / status owner: because this routine never executes DI, the caller
+; must guarantee exclusive UART0 RX and status ownership while it executes (do
+; not combine with an armed uart_im2_rx_isr, UART0 DMA, or any ISR accessing
+; 0x133B/0x143B/0x163B). A concurrent RX drain or FIFO reset between the
+; entry RX_NEAR_FULL check and the INI loop can drop occupancy below N so INI
+; silently reads 0x00 from an empty FIFO, and a concurrent 0x133B read clears
+; sticky hardware error bits (2 and 6) before the post-burst re-sample.
+;
 ; Signature choice (HL = dst, B = room 1..255, 0 = 256): matches
 ; uart_read_block_now (next_read_block_now.inc). Using LD D, B saves 1 code
 ; byte and 3 T-states over a fixed 256-byte LD D, 0 while letting callers drain

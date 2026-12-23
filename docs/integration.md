@@ -555,6 +555,12 @@ For tight-budget consumers without hardware flow control or `zxnDMA` (`0x6B`),
 `3.02.03`) without per-byte status polling, `DI`, or `0x6B`, and re-samples
 `0x133B` once at the end to latch any mid-burst overflow/framing error.
 `UART_RX_NEAR_FULL` is exported by `next_core.inc` (and `next_core_try.inc`).
+Single RX/status owner precondition: because `uart_read_near_full` never
+masks interrupts, the caller must guarantee exclusive UART0 RX and status
+ownership (no concurrent ISR or DMA draining `0x143B`, resetting FIFOs via
+`0x163B`, or reading `0x133B` — concurrent RX reads can silently underflow
+the FIFO into `0x00` bytes, and concurrent `0x133B` reads clear sticky
+hardware error bits before the post-burst re-sample).
 
 | RX burst / immediate leaf | Code | Model T/B | 28 MHz calc T/B (3.02.03) | `DI` / `0x6B` | Validation status |
 |---|---:|---:|---:|---|---|
