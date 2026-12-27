@@ -35,7 +35,7 @@ For maintained projects, pin UartZX as a Git submodule at a reviewed commit (see
 
 ```sh
 git submodule add -b main https://github.com/IgnacioMonge/UartZX.git vendor/UartZX
-git -C vendor/UartZX checkout --detach 934da08dca98442db2d79745d56c9e54549d6898
+git -C vendor/UartZX checkout --detach 65458067e89fdd74addf876f544219846ee870be
 git add .gitmodules vendor/UartZX
 ```
 

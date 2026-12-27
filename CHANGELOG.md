@@ -190,7 +190,7 @@ from its first release.
   the fast rate once and, except in the block comparison, the driver
   routines it includes are smaller. The padded image keeps its size.
 - The installation commands in the four READMEs and the
-  [dependency guide](docs/dependency-integration.md) pin `934da08` instead of
+  [dependency guide](docs/dependency-integration.md) pin `6545806` instead of
   `101f7e0`, which has the code of 1.0.0 and lacks the `z88dk` library lists
   and the leaves added since.
 
