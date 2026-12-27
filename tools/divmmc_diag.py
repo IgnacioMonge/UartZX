@@ -281,9 +281,10 @@ def intervals(i, block):
 
 
 def clock_data(calibrations, windows):
-    # 35 T per full loop; 16 frame interrupts at 96 T each. Entry and last
-    # iteration are bounded by one loop, incl. instruction boundary jitter.
-    periods = [(c[0] * 35 + 16 * 96 + 34) / 16 for c in calibrations]
+    # 35 T per full loop; 16 frame interrupts at 106 T each (19 to accept, 10
+    # for the jump at 0xF2F2, 77 in isr). Entry and last iteration add from
+    # -29 to 8 T in the emulator: take the middle.
+    periods = [(c[0] * 35 + 16 * 106 - 10) / 16 for c in calibrations]
     p = statistics.mean(periods) if periods else 69888
     ref = statistics.mean(c[1] for c in calibrations) if periods else 0
     deviations = [

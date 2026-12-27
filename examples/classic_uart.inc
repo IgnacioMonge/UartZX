@@ -17,8 +17,8 @@ _ay_uart_init:
 classic_init_wait:
     push bc
     call uartRead
-    pop bc
     call _frame_wait
+    pop bc
     djnz classic_init_wait
     ld de, 512
 classic_init_flush:

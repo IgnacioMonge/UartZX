@@ -12,17 +12,17 @@
 ; garbage: wait for its answer and call uart_flush before the first command,
 ; and expect that command to fail if the garbage is still in its line.
 ;
-; A bit lasts 30 T-states, which is 116,667 baud at 3.5 MHz (1.3 % fast) and
-; 118,230 at 3.5469 MHz (2.6 % fast). The loop cannot be a counted one: the
-; nine timed bits of each character are written out, and only the stop bit,
-; which may be any length, carries the loop. OUTI lowers B, so every bit
-; puts it back and all of them use the same port address. INC B leaves Z
-; clear, so the two RET Z never return: they are 5 T-states of delay each.
+; A bit lasts 30 T-states (OUTI 16, DEC E 4, JP NZ 10), which is 116,667 baud
+; at 3.5 MHz (1.3 % fast) and 118,230 at 3.5469 MHz (2.6 % fast). OUTI lowers
+; B, the high byte of the port, so the ten writes of a character go from
+; 0xBEFD down to 0xB5FD. The AY decodes only A15, A14 and A1: all of them
+; reach its data port. Only the stop bit, which may be any length, also
+; carries the work between characters.
 ;
 ; The ten port values of a character are not stored: during the stop bit of
 ; the previous one they are built on the stack from the command text, and
 ; the timed OUTIs read them from there. That takes 12 bytes of stack and
-; makes the whole call about 22,000 T-states with interrupts off (6.2 ms at
+; makes the whole call about 22,500 T-states with interrupts off (6.4 ms at
 ; 3.5 MHz), against 280 bytes of table.
 
 uart_esp_set_9600:
@@ -57,43 +57,11 @@ uart_esp_set_9600_pair:
     ld l, b
     add hl, sp                  ; HL = start bit, eight data bits, stop bit
     ld bc, UART_AY_DATA
-    outi
-    inc b
-    ret z
-    ret z
-    outi
-    inc b
-    ret z
-    ret z
-    outi
-    inc b
-    ret z
-    ret z
-    outi
-    inc b
-    ret z
-    ret z
-    outi
-    inc b
-    ret z
-    ret z
-    outi
-    inc b
-    ret z
-    ret z
-    outi
-    inc b
-    ret z
-    ret z
-    outi
-    inc b
-    ret z
-    ret z
-    outi
-    inc b
-    ret z
-    ret z
-    outi                        ; the stop bit
+    ld e, 10
+uart_esp_set_9600_bit:
+    outi                        ; B falls from 0xBF: A15..A12 stay 1011
+    dec e
+    jp nz, uart_esp_set_9600_bit ; 30 T-states a bit
     ld sp, hl                   ; drop the ten values
     pop hl
     jr uart_esp_set_9600_char

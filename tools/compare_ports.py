@@ -14,9 +14,11 @@ a line waveform in time, counted from the first pin write of each driver call
 (the gap between two calls belongs to the caller): there every access must also
 fall on the same T-state. --bitdelay replaces UART_BIT_DELAY in both trees.
 
-Not covered: uart_esp_reset (it needs frame interrupts; the test suite runs
-it). Stack depth is read from a fill pattern: a pushed byte that happens to
-equal the pattern is not counted, so depths can differ by a byte or two.
+Not covered: uart_esp_reset (it needs frame interrupts) and the leaves that
+PARTS leaves out, such as the DMA, IM2 and ring ones; the test suite runs them.
+Files of src/ that changed and were not run are named at the end. Stack depth is
+read from a fill pattern: a pushed byte that happens to equal the pattern is not
+counted, so depths can differ by a byte or two.
 
 Needs what the tests need: sjasmplus on PATH and the Python z80 package.
 """
@@ -47,6 +49,8 @@ PARTS = {
 }
 STATE = {"divmmc": ["uart_tx_failed"], "next": ["uart_tx_failed", "uart_rx_errors"],
          "ay": ["uart_second_avail", "uart_second_byte", "uart_rx_errors"]}
+# Optional entries that may be missing in the baseline revision.
+OPTIONAL = {"divmmc": "divmmc_try_write_fast.inc", "next": "next_read_block_now.inc"}
 # routine: what its contract returns or preserves. "A?" is A when CF=1.
 ALL = ("a", "bc", "de", "hl")
 SPEC = {
@@ -318,21 +322,33 @@ def run(d, device, backend, routine, seed, regs, state, memory):
     return result, list(device.trace), took, depth
 
 
-def compare(base, backend, cases, seed, delay):
+def not_run(src, backends):
+    """Files of src/ that differ from the base and that no driver here includes."""
+    tree, seen = ROOT / "src", set()
+    todo = [part for backend in backends for part in (*PARTS[backend], OPTIONAL.get(backend, ""))]
+    while todo:
+        name = todo.pop()
+        if name not in seen and (tree / name).is_file():
+            seen.add(name)
+            todo += re.findall(r'^\s*include "([^"]+)"', (tree / name).read_text(), re.M)
+    changed = {path.name for path in tree.glob("*.inc") if not (src / path.name).is_file()
+               or (src / path.name).read_bytes() != path.read_bytes()}
+    return sorted(changed - seen)
+
+
+def compare(src, backend, cases, seed, delay):
     rng = random.Random(seed)
     timed = backend == "ay"
     with tempfile.TemporaryDirectory() as tmp:
         drivers = []
-        for tag, src in (("base", base_sources(base, tmp)), ("tree", ROOT / "src")):
+        for tag, src in (("base", src), ("tree", ROOT / "src")):
             src = with_bit_delay(src, tmp, tag, delay if timed else None)
             device = DEVICES[backend]()
             if timed:
                 device.bit = 26 * (delay or 11) + 84
             parts = [src / part for part in PARTS[backend]]
-            # These optional entries may be missing in the baseline revision.
-            optional = {"divmmc": "divmmc_try_write_fast.inc", "next": "next_read_block_now.inc"}.get(backend)
-            if optional and (src / optional).is_file():
-                parts.append(src / optional)
+            if backend in OPTIONAL and (src / OPTIONAL[backend]).is_file():
+                parts.append(src / OPTIONAL[backend])
             drivers.append((Quiet(parts, device), device))
     routines = [r for r in SPEC[backend] if all(r in d.symbols for d, _ in drivers)]
     missing = [r for r in SPEC[backend] if r not in routines]
@@ -404,8 +420,13 @@ def main():
     parser.add_argument("--bitdelay", type=int, help="UART_BIT_DELAY for both AY trees")
     options = parser.parse_args()
     backends = list(PARTS) if options.backend == "all" else [options.backend]
-    bad = sum(compare(options.base, backend, options.cases, options.seed, options.bitdelay)
-              for backend in backends)
+    with tempfile.TemporaryDirectory() as tmp:
+        src = base_sources(options.base, tmp)
+        bad = sum(compare(src, backend, options.cases, options.seed, options.bitdelay)
+                  for backend in backends)
+        skipped = not_run(src, backends)
+    if skipped:
+        print("changed but not run here: " + ", ".join(skipped))
     return 1 if bad else 0
 
 

@@ -67,6 +67,11 @@ Anota por separado la ROM, el idioma y la placa.
   La CPU genera los bits por software, sin FIFO. A 9600 baudios dispone de
   364,6 o 369,5 T/bit en los dos perfiles PAL. El ESP debe respetar CTS.
   Coordina el sonido y las interrupciones con [el contrato del driver](design.md).
+- La [orden de velocidad](../src/ay_speed.inc) opcional escribe el puerto de
+  datos del AY en `#BEFD` y baja hasta `#B5FD`. El [128 decodifica solo A15, A14 y A1](https://worldofspectrum.org/faq/reference/ports.htm)
+  para ese puerto, y [Fuse 1.5.7](https://sources.debian.org/src/fuse-emulator/1.5.7%2Bdfsg1-4/peripherals/ay.c) da al +3 la
+  misma máscara (`#C002`). Son fuentes publicadas, no una medida: comprueba
+  cualquier periférico que ocupe una de esas direcciones.
 
 El vídeo clásico usa 256 × 192 píxeles, atributos por celda de 8 × 8 y
 6912 bytes por pantalla. La ULA atiende teclado, cinta y sonido del altavoz
@@ -223,7 +228,11 @@ sin esperas, el cálculo con wait states del core y las medidas físicas:
 |---|---:|---:|---:|---|---|
 | `uart_read_block_now` (`next_read_block_now.inc`) | 30 B | 64 | 78 (`64 + 14` lecturas) | No / No | Solo modelo (reescritura 30 B posterior a prueba HW 2026-12-01) |
 | `uart_read_near_full` (`next_read_near_full.inc`) | 34 B | 34 | 41 (`34 + 7` lecturas) | No / No | Solo modelo (pendiente Next físico) |
-| `uart_dma_read_block` (`next_dma_block.inc`) | 105 B | 470–483 prep. | 6 bus (`dma.vhd` 3+3) + prep. | Sí / Sí | Cuerpo 1.0.0 (`123 B`) verificado en 3.02.04; reescritura 105 B solo modelo |
+| `uart_dma_read_block` (`next_dma_block.inc`) | 88 B | 529–542 prep. | 6 bus (`dma.vhd` 3+3) + prep. | Sí / Sí | Cuerpo 1.0.0 (`123 B`) verificado en 3.02.04; reescritura 88 B solo modelo |
+
+La hoja de DMA programa el puerto `#6B` con `OTIR`, que deja su cuenta en el
+byte alto de la dirección. [`ports.txt`](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/blob/b047011d82bf3086f2b7db76451c6254506f5fe8/cores/zxnext/ports.txt) decodifica solo el
+byte bajo de ese puerto (`XXXX XXXX 0110 1011`).
 
 ## divMMC
 
@@ -272,8 +281,9 @@ dan acceso indirecto a `#C6` (datos) y `#C7` (estado). El
    `#0E`, `#0F` y `#11`. Registra el banco de código, pila y buffers.
 2. En Classic usa el reloj fijo del modelo. Los **304 T** son un cálculo a
    3,5 MHz. Los **308–312 T** de la [calibración divTIESUS](divmmc-ab.md#why-the-304-t-model-overestimates-b)
-   son intervalos compatibles con las observaciones. Los 70900,9375 T/cuadro
-   medidos no determinan por sí solos la frecuencia del oscilador.
+   son intervalos compatibles con las observaciones. Los 70908 T/cuadro
+   medidos, [publicados como 70900,9375](divmmc-ab.md#sub-frame-result-2026-12-12), no determinan
+   por sí solos la frecuencia del oscilador.
    Los 2431–2496 T de [las pruebas de estrés](../tests/test_classic.py)
    inyectan esperas del periférico. Nunca conviertas esas esperas en modos
    turbo del ZX.

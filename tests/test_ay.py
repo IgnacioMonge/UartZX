@@ -493,7 +493,8 @@ class Ay(unittest.TestCase):
             self.assertEqual(uart.sent(clock / 115200), COMMAND)
         edges = [at for at, _ in uart.tx]
         self.assertEqual(min(b - a for a, b in zip(edges[1:], edges[2:])), 30)
-        self.assertEqual(uart.ports, {0xFFFD, 0xBEFD})  # OUTI puts B-1 on the bus
+        # OUTI lowers B: the AY sees its data port in all ten (A15, A14 and A1 decide).
+        self.assertEqual(uart.ports, {0xFFFD} | {(high << 8) | 0xFD for high in range(0xB5, 0xBF)})
         self.assertEqual((uart.cts_falls, uart.regs[14], uart.regs[3]), (0, IDLE, 0))
         self.assertTrue(d.m.iff1)
         # Interrupts stay off for the whole call. The ten port values of each

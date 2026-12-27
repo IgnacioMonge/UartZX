@@ -5,12 +5,11 @@ _uartzx_ring_read:
     pop hl                      ; return address
     pop bc                      ; BC = room
     ex (sp), hl                 ; HL = buf, return address on SP
-    ld a, b
-    or a
-    jr z, uartzx_rr_call
-    ld c, 255                   ; clamp room >= 256 to the ring capacity
-uartzx_rr_call:
-    ld b, c
+    xor a
+    cp b
+    sbc a, a                    ; 255 when room >= 256: the ring capacity
+    or c
+    ld b, a
     call uart_ring_read
     ld l, a
     ld h, 0

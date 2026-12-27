@@ -25,9 +25,10 @@ _uart_tx_fail:
     ld (_status_bar_dirty), a
     scf
     ret
-_frame_wait:
+_frame_wait:                    ; destroys what a C function may
     ld hl, frames
     inc (hl)
+    ld bc, 0
     ret
 ; Consumer string loop and SNTP's two-digit sequence (clock_classic.c).
 _uart_send_string:

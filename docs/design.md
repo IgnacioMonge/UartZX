@@ -19,8 +19,8 @@ the other routines are optional leaves. The README lists emitted costs and
 |---|---|---|
 | `uart_init` | | Driver ready, failure latches clear |
 | `uart_read` | | CF=1 and A = byte, or CF=0: none waiting, or the stream is damaged |
-| `uart_read_raw` | | As `uart_read`, ignoring earlier receive errors. On the Next and the AY, the read that latches a new error reports no byte |
-| `uart_ready` | | CF=1 when `uart_read` would return a byte; nothing is consumed |
+| `uart_read_raw` | | As `uart_read`, ignoring earlier receive errors. On the Next and the AY, the read that latches a new error reports no byte. On the AY, if only the second byte of a pair is damaged, that read still returns the first |
+| `uart_ready` | | CF=1 when `uart_read` would return a byte; nothing is consumed. On the AY it only sees a second byte already held: poll with `uart_read` |
 | `uart_write` | A = byte | CF=0 sent, CF=1 not sent. Preserves A, BC, DE, HL |
 | `uart_flush` | | Discards pending input and clears receive errors on success. CF=1 (Next, AY): it gave up with input still arriving; reads stay refused until a flush completes or init |
 | `uart_read_block` | HL = buffer, B = room | HL = next free position, D = room left, CF=1 buffer full |
@@ -52,17 +52,17 @@ Counts include setup and exclude interrupts, contention and Next wait states.
 | Backend | Call and starting conditions | Before | After | Reduction |
 |---|---|---:|---:|---:|
 | ZX / Next | `uart_ring_read`, 255 contiguous bytes | 9,586 | 5,492 | 42.7% |
-| ZX / Next | `uart_ring_read`, 255 bytes across wrap | 9,586 | 5,524 | 42.4% |
-| ZX | `uart_ring_drain`, budget 128, empty | 321 | 218 | 32.1% |
-| ZX | `uart_ring_drain`, budget 128, one held byte | 554 | 391 | 29.4% |
+| ZX / Next | `uart_ring_read`, 255 bytes across wrap | 9,586 | 5,530 | 42.3% |
+| ZX | `uart_ring_drain`, budget 128, empty | 321 | 220 | 31.5% |
+| ZX | `uart_ring_drain`, budget 128, one held byte | 554 | 393 | 29.1% |
 | ZX | `uart_read_block`, 256 bytes, 304 T between release and arrival | 91,175 | 90,681 | 0.5% |
 | ZX | `uart_read_block`, 256 bytes, 308–312 T between release and arrival | 96,785 | 90,681 | 6.3% |
-| Next | `uart_ring_drain`, 255 bytes queued | 57,841 | 42,459 | 26.6% |
+| Next | `uart_ring_drain`, 255 bytes queued | 57,841 | 42,461 | 26.6% |
 | Next | `uart_read_block`, 256 bytes queued | 18,736 | 15,680 | 16.3% |
 | Next | `uart_write_block_fast`, 64 bytes, empty TX FIFO | 4,554 | 3,826 | 16.0% |
 
 `uart_ring_pop` loads the tail and page together. It takes 84 T to return
-a byte and 44 T if the ring is empty. Both drains return in 54 T without
+a byte and 44 T if the ring is empty. Both drains return in 43 T without
 touching the UART if the ring is already full.
 
 The ZX delay range comes from the [divTIESUS model sweep](divmmc-ab.md#why-the-304-t-model-overestimates-b).
@@ -269,10 +269,10 @@ a Next adds at 28 MHz.
 |---|---|---|---|---|
 | Read, nothing pending | 62 (40 raw) | 117 | 80 | 99 |
 | Read, byte returned | 96 (74 raw) | not counted | not counted | not counted |
-| Size | 362 bytes | 360 bytes | 239 bytes | 267 bytes |
+| Size | 353 bytes | 360 bytes | 239 bytes | 267 bytes |
 
-- The 362 bytes include the 115200 table, interrupt-state-preserving reset
-  controls and three state bytes. The duplex core alone is 204 bytes including
+- The 353 bytes include the 115200 table, interrupt-state-preserving reset
+  controls and three state bytes. The duplex core alone is 195 bytes including
   state. The pre-modularity total was 331 bytes.
   Each further rate adds 16. The 360 of BridgeZXadv include three tables.
 - Nearest divisors still miss the rate. The worst case of each table:
@@ -280,10 +280,14 @@ a Next adds at 28 MHz.
   | Rate | Worst error | Video timing |
   |---|---|---|
   | 9600 | −0.02 % | Index 7, 27 MHz |
+  | 19200 | −0.03 % | 30 MHz |
+  | 38400 | +0.04 % | 33 MHz |
   | 57600 | −0.09 % | 29.46 MHz |
   | 115200 | +0.16 % | 30 MHz |
   | 230400 | −0.39 % | 28 MHz |
+  | 460800 | −0.69 % | Index 7, 27 MHz |
   | 576000 | −0.79 % | 28, 28.57 and 32 MHz |
+  | 921600 | −1.36 % | 30 MHz |
   | 1152000 | +1.90 % | Index 7, 27 MHz |
   | 2000000 | −3.57 % | Index 7, 27 MHz: divisor 14, 1,928,571 baud |
 
@@ -403,8 +407,8 @@ the three drivers agree on and from the AY-3-8912 register set.
 | CTS level between reads | low after init (upstream, NetManZX), high (BitStream) | High | The ESP keeps its data until somebody reads |
 | Init waits 255 frames (upstream, NetManZX) or 50 (BitStream) | | Dropped | Waiting for the ESP to boot is the application's; stale input goes with `uart_flush` |
 | Speed command sent by init | upstream, NetManZX, BitStream | Moved to `ay_speed.inc`, never called by the driver | It rewrites the ESP's flash and changes its rate for every other interface |
-| Speed command at 30 T-states per bit | upstream (unrolled, 1680 bytes of code) | Taken, in 126 bytes with its text | The 115200 baud of a factory ESP. Nine bits per character are written out and the stop bit carries the loop, so every bit uses the same port address as upstream. The ten port values of a character are built on the stack from the command text during the previous stop bit, which may be any length; 1.0.0 stored them in a 280-byte table |
-| Speed command in a counted loop | NetManZX (56 T-states per bit), BitStream (65) | Dropped | 62,500 and 53,846 baud at 3.5 MHz: no ESP rate. See below |
+| Speed command at 30 T-states per bit | upstream (unrolled, 1680 bytes of code) | Taken, in 87 bytes with its text | The 115200 baud of a factory ESP. `OUTI`, `DEC E` and `JP NZ` send every bit in the same 30 T-states. `OUTI` lowers B, so the ten writes of a character go from `#BEFD` down to `#B5FD`; the AY [decodes them all as its data port](hardware.md#classic-zx). The ten port values of a character are built on the stack from the command text during the previous stop bit, which may be any length; 1.0.0 stored them in a 280-byte table |
+| Speed command in a slower counted loop | NetManZX (56 T-states per bit), BitStream (65) | Dropped | 62,500 and 53,846 baud at 3.5 MHz: no ESP rate. See below |
 | Bit delay in a variable | NetManZX (initialised data), BitStream (set by init) | Constant `UART_BIT_DELAY` | No application changes it; the state becomes zero-initialised |
 | Ready by sampling the line | BitStream | Dropped | With CTS high the line is idle; a start bit caught by a sample is already too late to read |
 | Block send with interrupts off throughout, IX as constant | BitStream | Dropped | Saves about 4 % per byte; `send.inc` does the job |
@@ -434,7 +438,7 @@ T-states measured by the tests on the Python `z80` emulator.
 
 | | Canonical | Copied NetManZX driver |
 |---|---|---|
-| Size (including state) | 438 bytes, plus 126 for `ay_speed.inc` | 656 bytes |
+| Size (including state) | 436 bytes, plus 87 for `ay_speed.inc` | 656 bytes |
 | TX bit | 370 | 370 |
 | `uart_write` | 4227 | not measured |
 | `uart_read`, byte | 5483 | not measured |
@@ -449,7 +453,7 @@ T-states measured by the tests on the Python `z80` emulator.
   at seven phases (353.5 to 383.6 T) and a byte caught by the late samples
   (352.5 to 386.7 T). Before the stop-bit check the same method gave 354.1
   to 383.3 T. The NetManZX figure comes from the earlier method.
-- The whole speed command takes 21,864 T-states (6.2 ms at 3.5 MHz) with
+- The whole speed command takes 22,452 T-states (6.4 ms at 3.5 MHz) with
   interrupts off and 12 bytes of stack. With the stored port values of 1.0.0
   it took 8802: the difference is stop-bit time spent building the next
   character.

@@ -5,6 +5,7 @@ lib/next_flush.asm
 lib/next_flush_budget.asm
 lib/next_read_block.asm
 lib/next_read_block_now.asm
+lib/next_read_near_full.asm
 lib/next_write_block.asm
 lib/next_try_write.asm
 lib/next_tx_idle.asm

@@ -26,7 +26,9 @@
 /*
  * Shared API (every backend). On AY a write always succeeds: uartzx_write and
  * uartzx_try_write return 0 and uartzx_tx_failed stays 0. The AY routines
- * return with interrupts enabled and use the alternate registers.
+ * return with interrupts enabled and use the alternate registers. On AY
+ * uartzx_ready sees only a second byte already held, so a loop that waits
+ * for it never ends: poll with uartzx_read.
  */
 extern void uartzx_init(void);
 extern int16_t uartzx_read(void);
@@ -89,6 +91,12 @@ extern void uartzx_im2_disable(void);
 extern void uartzx_im2_rx_isr(void);
 extern void uartzx_esp_reset_assert(void);
 extern void uartzx_esp_reset_release(void);
+/*
+ * Holds the reset for 25 frames with HALT: call it with interrupts and the
+ * frame interrupt enabled. z88dk starts +zxn programs with DI; without
+ * intrinsic_ei() first the call never returns and the ESP stays in reset.
+ * _assert and _release return at once, for a wait of your own.
+ */
 extern void uartzx_esp_reset(void);
 /* After uartzx_init(), the saved timing avoids NextReg access and IRQ masking. */
 extern void uartzx_set_baud(const uint16_t *table) __z88dk_fastcall;

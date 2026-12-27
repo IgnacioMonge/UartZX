@@ -67,6 +67,7 @@ def validate(folder, capture):
         "AT+CIPMODE=0",
         "AT+CIPCLOSE",
     ]
+    assert abs(data["clock"]["period_t"] - cpu.FRAME) < 2, data["clock"]["period_t"]
     assert sum(w["rx"] for w in data["windows"]) == sum(w["tx"] for w in data["windows"]) == 81920
     assert len(data["samples"]) == 1023 and len(data["pressure"]) == 64
     for s in data["samples"]:

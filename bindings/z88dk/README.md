@@ -9,9 +9,10 @@ assembly. Pick one backend per program.
 
 Each backend is a list of small modules (`uartzx_next.lst`,
 `uartzx_divmmc.lst`, `uartzx_ay.lst`): one per driver leaf and one per C
-function. Build the list into a library once, then link it with `-l`: the
-linker takes the modules your program references, and what they need, and
-nothing else.
+function. Closely related functions share a module, such as the three of
+`next_esp_reset.asm`. Build the list into a library once, then link it with
+`-l`: the linker takes the modules your program references, and what they
+need, and nothing else.
 
 ```sh
 # Once per backend (next, divmmc or ay). -O keeps the objects out of UartZX.
@@ -26,13 +27,13 @@ zcc +zx -vn -clib=sdcc_iy -IUartZX/bindings/z88dk main.c -Lbuild -luartzx_divmmc
 ```
 
 A program that calls only `uartzx_init`, `uartzx_write` and `uartzx_read`
-(`zsdcc`, measured against an empty `main`):
+(`zsdcc`, measured with `-startup=31` against an empty `main`):
 
 | Backend | Library | Whole object | Saved |
 |---|---:|---:|---:|
-| divMMC / ZX-Uno | `+88 B` | `+570 B` | `482 B` |
-| ZX Spectrum Next | `+227 B` | `+1489 B` | `1262 B` |
-| AY-3-8912 | `+358 B` | `+924 B` | `566 B` |
+| divMMC / ZX-Uno | `+88 B` | `+557 B` | `469 B` |
+| ZX Spectrum Next | `+218 B` | `+1457 B` | `1239 B` |
+| AY-3-8912 | `+358 B` | `+872 B` | `514 B` |
 
 The library is plain `z80` code and also serves assembly programs built with
 `z88dk-z80asm`: reference `uart_init`, `uart_read`... as `EXTERN` and link
@@ -66,8 +67,10 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
 - **AY backend:** a write cannot fail (`uartzx_write`, `uartzx_try_write` and
   `uartzx_tx_failed` return `0`); every routine that touches the port returns
   with interrupts enabled and uses the alternate registers; keep code and
-  stack in uncontended memory. `uartzx_init_keep_mixer()` and
-  `uartzx_esp_set_9600()` exist only here.
+  stack in uncontended memory. `uartzx_ready()` sees only a second byte
+  already held, so `while (!uartzx_ready());` never ends: poll with
+  `uartzx_read()`. `uartzx_init_keep_mixer()` and `uartzx_esp_set_9600()`
+  exist only here.
 - **`uartzx_try_write()`:** returns `UARTZX_TX_OK` (`0`), `UARTZX_TX_BUSY` (`1`),
   `UARTZX_TX_FAILED` (`2`), or on divMMC `UARTZX_TX_BUSY_RX` (`0x81`, meaning TX
   is busy and an RX byte is held ready for `uartzx_read()`).
@@ -88,6 +91,11 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
   Use that index with `uartzx_baud_khz_1152000` or `uartzx_baud_khz_2000000`
   for the ESP's `AT+UART_CUR` rate. Keep the table mapped and the UART
   under exclusive control. See [rate changes](../../docs/integration.md#next-tx-completion-and-effective-fast-rates).
+- **Next `uartzx_esp_reset()`:** holds the reset for 25 frames with `HALT`.
+  Call it with interrupts and the frame interrupt enabled. z88dk starts
+  `+zxn` programs with `DI`: without `intrinsic_ei()` first, the call never
+  returns and the ESP stays in reset. `uartzx_esp_reset_assert()` and
+  `uartzx_esp_reset_release()` return at once, for a wait of your own.
 - **256-byte RX ring (`uartzx_ring_*`):** pass a 256-byte-aligned buffer
   (`((uint16_t)buf & 0xFFu) == 0`, capacity 255 bytes). Portable C alignment:
   `static uint8_t raw[512]; uint8_t *ring = (uint8_t *)(((uint16_t)raw + 255u) & 0xFF00u);`.
@@ -100,8 +108,9 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
   one call (`21 T` per byte plus setup) and returns the count.
 - **Next `zxnDMA` RX bursts (`uartzx_dma_read_block`):** transfers up to
   `384` RX bytes when `RX_NEAR_FULL` is set and no DMA audio/sprite user is
-  active (hardware-verified on Next core `3.02.04`). Returns `0` below `384` B
-  so the caller falls back to `uartzx_read_block_now()`. Use
+  active (the 1.0.0 code was hardware-verified on Next core `3.02.04`; the
+  current one has only run in the model). Returns `0` below `384` B so the
+  caller falls back to `uartzx_read_block_now()`. Use
   `uartzx_write_block()` for TX (`zxnDMA -> 0x133B` re-sends stale FIFO BRAM
   contents on real Next `3.02.04` silicon).
 - **Next Hardware IM2 (`uartzx_im2_enable`, `uartzx_im2_disable`,
@@ -117,10 +126,11 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
   attempts, as both paths may update the RX error latch.
   `uartzx_im2_rx_isr` executes Early-RETI (`di; call uart_im2_early_reti`
   before draining, exiting via `ei; ret`) to eliminate the FPGA
-  `im2_peripheral.vhd` rising-edge blind window at 2 Mbaud (hardware-verified
-  on Next core `3.02.04`: 291 IRQs zero-polling paced + 47.06 KiB/s floods, 0
-  errors). Under `DI`, enable `NextReg 0xC6` *before* draining residual FIFO
-  bytes, then check both ring full (`uartzx_ring_free() == 0`, calling
+  `im2_peripheral.vhd` rising-edge blind window at 2 Mbaud (1.0.0 code
+  hardware-verified on Next core `3.02.04`: 291 IRQs zero-polling paced +
+  47.06 KiB/s floods, 0 errors; the current one has only run in the model).
+  Under `DI`, enable `NextReg 0xC6` *before* draining residual FIFO bytes,
+  then check both ring full (`uartzx_ring_free() == 0`, calling
   `uartzx_im2_disable()` if full) and `uartzx_rx_errors() != 0` (drain can
   stop with bytes still in the FIFO and `0` returned on error — mask RX via
   `uartzx_im2_disable()` and recover via `uartzx_flush()` /
@@ -128,3 +138,6 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
   **any** `zxnDMA` transfer interrupted via `NextReg 0xCE` (including
   memory-to-memory copies): without RTS/CTS flow control, bound DMA bursts to
   the RX FIFO margin, and never mix UART0 IM2 with UART0 DMA simultaneously.
+  `uartzx_im2_disable()` does not cancel a request already latched: after a
+  call under `DI` the ISR can still run once when interrupts return. Before
+  polling RX or reusing the buffer, enable interrupts and empty the ring.

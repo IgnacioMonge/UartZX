@@ -114,6 +114,21 @@ class Z88dkLibrary(unittest.TestCase):
                 self.assertEqual(len((tmp / "linked_code_user.bin").read_bytes()), CORE[backend] + 10)
                 self.assertEqual(len((tmp / "linked_bss_user.bin").read_bytes()), STATE[backend])
 
+    def test_next_leaves_and_constants_reach_an_assembly_program(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            library(tmp, "next")
+            (tmp / "caller.asm").write_text(
+                f'INCLUDE "lib/uartzx_syms.inc"\nSECTION code_user\nORG {ORG}\n'
+                "call uart_read_near_full\nld bc, UART_DMA_RX_MAX\nld a, NEXTREG_INT_STAT_2\n"
+                f'INCLUDE "{ROOT / "examples" / "next_im2_rx.inc"}"\n'
+                f"SECTION bss_user\nORG {BSS}\n"
+            )
+            run(tmp, "z88dk-z80asm", "-b", "-m", "-split-bin", "-o=linked.bin", f"-I{BINDINGS}",
+                f"-L{tmp}", "-luartzx_next", "caller.asm")
+            symbols = {name for name, _ in MAP.findall((tmp / "linked.map").read_text())}
+            self.assertLessEqual({"uart_read_near_full", "uart_im2_rx_isr", "uart_ring_drain_fast"}, symbols)
+
     def test_c_program_links_only_what_it_calls(self):
         for backend, target, device in (("divmmc", "zx", ZxUnoUart), ("next", "zxn", NextUart)):
             with self.subTest(backend=backend), tempfile.TemporaryDirectory() as tmp:

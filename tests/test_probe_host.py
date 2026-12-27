@@ -685,7 +685,7 @@ class ProbeHost(unittest.TestCase):
                         _, step = self.batch_case(connection, case, 0, defect=defect)
                         if defect != "missing_result":
                             connection.sendall(record(6, step=step))
-                    except (ConnectionResetError, ConnectionAbortedError):
+                    except ConnectionError:
                         if defect in ("rx", "tx"):
                             raise
 

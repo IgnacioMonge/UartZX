@@ -153,7 +153,7 @@ The optional `uart_read_block` fills a one-byte buffer in 134 T with no
 internal stack use. It needs two stack bytes only while polling for more
 data. See the [block timing measurements](design.md#block-and-ring-costs).
 
-For z88dk, pass `-I <UartZX>/src` for nested includes, including the compatible
+For z88dk, pass `-I<UartZX>/src` for nested includes, including the compatible
 divMMC core. Use consumer-owned SECTION/PUBLIC/EXTERN declarations; shared
 source leaves contain none. Keep one symbol scope per driver and keep code
 and state resident and mapped while called. State must be writable RAM and
@@ -188,7 +188,7 @@ one applies.
 The automatic includes hold no code and no options of their own. Each is
 the list of the leaves of one backend, a dependent before what it calls, so
 a single pass sees every reference; keep that order when adding a leaf.
-`tests/test_auto.py` compares 16 selections with the same leaves included by
+`tests/test_auto.py` compares 17 selections with the same leaves included by
 hand, byte for byte. State is never selected: include `<backend>_vars.inc`,
 and `ring256_vars.inc` when the ring is used.
 
@@ -199,10 +199,10 @@ that defines it and resolved at link time. An assembly program that calls
 `uart_init`, `uart_read` and `uart_write` links the core and its state, and
 no more (`tests/test_z88dk_lib.py`).
 
-The 115-byte `ring256.inc` includes six leaves (`_init`, `_used`, `_free`,
+The 113-byte `ring256.inc` includes six leaves (`_init`, `_used`, `_free`,
 `_push`, `_pop` and `_drain`). Add `ring256_read.inc` for batch copies.
 For Next IM2 the common ring leaves are `_init` with either `_pop` (28 B
-total) or `_read` (55 B total). Both drains compute free space directly.
+total) or `_read` (53 B total). Both drains compute free space directly.
 Reserve an aligned RAM page and the three bytes in `ring256_vars.inc`.
 `uart_ring_read` copies up to B bytes into HL, returns the count in A and
 advances HL. B=0 copies nothing here. For `uart_read_block_now` it means 256.
@@ -566,7 +566,7 @@ hardware error bits before the post-burst re-sample).
 |---|---:|---:|---:|---|---|
 | `uart_read_block_now` (`next_read_block_now.inc`) | 30 B | 64 | 78 | No / No | Model only (30 B rewrite postdates 2026-12-01 HW run) |
 | `uart_read_near_full` (`next_read_near_full.inc`) | 34 B | 34 | 41 | No / No | Model only (physical Next HW pending) |
-| `uart_dma_read_block` (`next_dma_block.inc`) | 105 B | 470–483 setup | 6 bus (`dma.vhd` 3+3) + setup | Yes / Yes | 1.0.0 body (`123 B`) verified on 3.02.04; 105 B rewrite model only |
+| `uart_dma_read_block` (`next_dma_block.inc`) | 88 B | 529–542 setup | 6 bus (`dma.vhd` 3+3) + setup | Yes / Yes | 1.0.0 body (`123 B`) verified on 3.02.04; 88 B rewrite model only |
 
 For RX progress **even when TX stalls**, preserve SpecTalkZX's scheduling
 outside the writer: service RX with room, attempt TX and publish RX faults.
@@ -582,7 +582,7 @@ bytes and no state. Publish RX faults even when TX succeeds or is busy.
 If `uart_try_write` is the only single-byte transmitter, select
 `next_core_try.inc` instead of `next_core.inc`. It is the same code without
 the blocking `uart_write`: only the send and failure exits that
-`uart_try_write` shares remain. The core takes 143 B instead of 201 B, 175 B
+`uart_try_write` shares remain. The core takes 143 B instead of 192 B, 175 B
 with `next_try_write.inc`, and a test holds the shared bytes alike.
 `next_write_block.inc` and `send.inc` call `uart_write` and need
 `next_core.inc`; `next_auto.inc` always includes `next_core.inc`.
@@ -614,7 +614,7 @@ continuous traffic use `uart_read_block`, or a
 [duplex loop](../examples/divmmc_duplex_shared.inc) for both directions at once.
 
 For [Hardware IM2](../examples/next_im2_rx.inc), set up the interrupt vector
-as described in [the ISR header](../src/next_im2_ring.inc). Reserve 22 B of
+as described in [the ISR header](../src/next_im2_ring.inc). Reserve 20 B of
 stack for the ISR including the interrupted PC. Under DI initialise the
 ring, then call `game_im2_service` to arm RX available. In normal operation
 only the ISR drains RX. Consume data with `uart_ring_read` in the main loop
@@ -625,6 +625,11 @@ RX available. While armed the service samples status once, latches errors
 and leaves all data in the FIFO. If the ISR paused during a copy, the
 service enables the source before draining residual bytes on re-arm.
 The example changes NextReg selection.
+
+`uart_im2_disable` masks new requests but does not cancel one already
+latched. After a call under DI the ISR can still run once when interrupts
+return, and it moves bytes from the FIFO into the ring. Before polling RX
+directly or reusing the ring page, run `EI` and `NOP`, then empty the ring.
 
 Carry set means RX is paused. If `uart_rx_errors` is clear, free space and
 retry. On an error, keep RX masked, discard invalid protocol state, recover
@@ -637,7 +642,7 @@ per short critical section. Keep DMA off this UART while IM2 owns it.
 Select `next_tx_idle.inc` after the Next core or full include. `uart_tx_idle`
 returns CF=1 when status bit 4 says both FIFO and serializer are idle; CF=0
 while bytes remain queued or on the wire. It samples once, keeps RX errors,
-destroys A/BC and preserves DE/HL/IFF. Cost: 20 code bytes, no state. It does
+destroys A/BC and preserves DE/HL/IFF. Cost: 18 code bytes, no state. It does
 not clear `uart_tx_failed` or consume RX. Only use it on cores supporting
 that status bit; NextSync guards its wait at core 3.01.10. The caller bounds
 the wait, services RX and ensures no writer queues more data before changing
@@ -756,7 +761,7 @@ the diagnostic NEX supplies a hardware-validation caller. See the
 [`examples/next_flow_uart.inc`](../examples/next_flow_uart.inc) supplies that
 selection as one include: core, immediate TX, budgeted recovery, wire-idle query,
 flow controls, effective-rate metadata and the 2000000 divisor table. It emits
-384 code/read-only bytes. Allocate `next_vars.inc` separately in writable RAM
+373 code/read-only bytes. Allocate `next_vars.inc` separately in writable RAM
 (three bytes). The example adds no entry points or state of its own. Its regression
 assembles identical bytes with sjasmplus/z88dk and links code and state in
 separate objects. Flow remains opt-in after board/ESP negotiation.
@@ -822,10 +827,13 @@ The [complete Next battery](next-batch.md#completed-repaired-battery-2026-11-17)
 passed 44 cases, including actual CPU selections at both UART rates, 50/60 Hz,
 the injected recovery checks and two hours of symmetric endurance.
 The timing cache, interrupt sweeps and IM2 framing-error recovery have
-only been tested in emulation. The Next battery did not cover bus resets
+only been tested in emulation. The last Next runs are of 2026-12-01. The
+current code of the block leaves, the ring and both its drains, the DMA leaf,
+the IM2 handler, `uart_tx_idle` and `uart_write` with a full FIFO or an RX
+error is later than them. The Next battery did not cover bus resets
 or a VGA/HDMI clock sweep. For the separate divTIESUS results see the
 [duplex comparison](divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12).
-The Next hardware runs predate the 2026-11-22 size pass. Of the routines the probe uses, that pass changed
+The Next runs of 2026-11-17 predate the 2026-11-22 size pass. Of the routines the probe uses, that pass changed
 the code of `uart_init`/`uart_set_baud` (divisor write), `uart_read` and
 `uart_read_raw` (the error exit), `uart_flush_budget`, `uart_try_write` and the
 flow controls. Model comparisons between `c608493` and `79a94b1` found the same

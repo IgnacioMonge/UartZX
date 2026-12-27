@@ -22,6 +22,7 @@ class ComparePorts(unittest.TestCase):
         done = compare(ROOT, "all", "--cases", "150")
         self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
         self.assertEqual(done.stdout.count(" 0 different"), 3)
+        self.assertNotIn("not run", done.stdout)
 
     def test_one_poll_less_is_reported(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -34,6 +35,16 @@ class ComparePorts(unittest.TestCase):
             done = compare(tmp, "ay", "--cases", "150")
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertIn("DIFFERENT", done.stdout)
+
+    def test_a_changed_file_it_does_not_run_is_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            shutil.copytree(ROOT / "src", src)
+            (src / "next_im2_ring.inc").write_text("; other\n")
+            (src / "next_reset.inc").write_bytes((src / "next_reset.inc").read_bytes() + b"; other\n")
+            done = compare(tmp, "next", "--cases", "1")
+        self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
+        self.assertIn("changed but not run here: next_im2_ring.inc\n", done.stdout)
 
 
 if __name__ == "__main__":

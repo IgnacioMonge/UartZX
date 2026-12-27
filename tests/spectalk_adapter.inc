@@ -20,8 +20,8 @@ _ay_uart_init:
 spectalk_init_wait:
     push bc
     call uart_read
-    pop bc
     call _frame_wait
+    pop bc
     djnz spectalk_init_wait
     ld de, 512
 spectalk_init_flush:

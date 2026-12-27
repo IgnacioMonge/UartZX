@@ -5,22 +5,18 @@ _uartzx_read_block:
     pop hl                      ; return address
     pop bc                      ; BC = room
     ex (sp), hl                 ; HL = buf, return address on SP
-    ld a, b
-    or c
-    jr z, uartzx_rb_zero
-    ld a, b
-    or a
-    jr z, uartzx_rb_call
-    ld c, 0                     ; clamp room >= 256 to 256 (B = 0)
-uartzx_rb_call:
-    ld b, c
     push hl
+    xor a
+    cp b                        ; CF=1: room >= 256
+    ld b, a                     ; B = 0 = 256 bytes
+    jr c, uartzx_rb_call
+    or c
+    ld b, a
+    jr z, uartzx_rb_end         ; room 0: nothing stored
+uartzx_rb_call:
     call uart_read_block
+uartzx_rb_end:
     pop de
     or a
     sbc hl, de
-    ret
-uartzx_rb_zero:
-    ld h, b
-    ld l, c
     ret

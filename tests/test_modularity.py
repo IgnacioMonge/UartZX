@@ -12,19 +12,19 @@ from test_next import FRAMING, NextUart
 from ay_model import AyUart
 
 BSS = 0xC000
-CORE = {"divmmc": 77, "next": 201, "ay": 332}
+CORE = {"divmmc": 77, "next": 192, "ay": 332}
 NEXT_CORE_TRY = 143  # next_core.inc without the blocking writer
 DIVMMC_CORE_TRY = 34  # divmmc_fast_open.inc without the blocking writer
-COMPLETE = {"divmmc": 167, "next": 359, "ay": 435}
-ALL = {"divmmc": 216, "next": 854, "ay": 585}
+COMPLETE = {"divmmc": 167, "next": 350, "ay": 433}
+ALL = {"divmmc": 216, "next": 843, "ay": 544}
 STATE = {"divmmc": 1, "next": 3, "ay": 3}
 LEAVES = {
     "divmmc": {"ready": 12, "flush": 12, "read_block": 66, "try_write_fast": 25},
     "next": {"ready": 19, "flush": 51, "read_block": 57, "reset": 23,
              "esp_reset": 31, "baud_9600": 16, "try_write": 32, "flush_budget": 51,
-             "tx_idle": 20, "baud_khz": 32, "flow": 32, "read_block_now": 30,
+             "tx_idle": 18, "baud_khz": 32, "flow": 32, "read_block_now": 30,
              "read_near_full": 34},
-    "ay": {"ready": 11, "flush": 38, "read_block": 11},
+    "ay": {"ready": 11, "flush": 36, "read_block": 11},
 }
 
 
@@ -82,7 +82,7 @@ class Modularity(unittest.TestCase):
 
     def test_next_flow_selection_example(self):
         parts = ((ROOT / "examples" / "next_flow_uart.inc").as_posix(),)
-        self.check_configuration("next", parts, 384)
+        self.check_configuration("next", parts, 373)
 
     def test_minimal_and_complete_assemble_and_link(self):
         for backend in CORE:

@@ -9,11 +9,9 @@ from its first release.
 
 ### Added
 
-- Exported `UART_RX_NEAR_FULL EQU 0x08` in `src/next_core.inc` (and
-  `src/next_core_try.inc` / `bindings/z88dk/lib/uartzx_syms.inc`) and removed
-  the duplicate definition from `src/next_dma_block.inc`, keeping `next_core.inc`
-  (`201 B`), `next_dma_block.inc` (`105 B`) and `next_vars.inc` (`3 B`)
-  unchanged.
+- `UART_RX_NEAR_FULL` (`0x08`) in `src/next_core.inc`, `src/next_core_try.inc`
+  and the `z88dk` symbols; 1.0.0 defined it only in `src/next_dma_block.inc`.
+  It adds no code.
 - Optional CPU-only `RX_NEAR_FULL` RX burst leaf
   (`src/next_read_near_full.inc`, `uart_read_near_full`, `34 B` code, `0 B`
   extra RAM) for consumers without hardware flow control or `zxnDMA` (`0x6B`).
@@ -36,11 +34,16 @@ from its first release.
   it increased throughput from 8.301 to 9.654 kB/s per direction (+16.30%)
   at 3.5 MHz and 115200 baud. It uses 157 B of code and no extra state.
   The compact 63 B loop remains available with the same calling convention.
+  A later change for RX that arrives during a long TX stall keeps the size,
+  the 16-poll limit and the steady timing. It has only been tested in
+  emulation, with a 2496 T injected delay.
 - [Single-launch diagnostic](docs/divmmc-ab.md#single-launch-diagnostic)
   with four matched pairs, pressure checks, RX and TX timing and a preflight
   on the exact snapshot. The PC archives the exchange for offline replay
   and produces HTML, JSON and CSV reports. Git ignores the documented local
-  capture folders to keep traffic and network details private. The shorter
+  capture folders to keep traffic and network details private. The clock
+  calibration charges the whole frame interrupt (106 T); both published runs
+  charged 96 T and gave 70,900.9 T per frame instead of 70,908 T. The shorter
   [A/B probe](docs/divmmc-ab.md#comparing-the-duplex-routines) also accepts
   `prepare --shared` to compare both loops on one connection.
 - Documented the Classic divTIESUS status-polling comparison, the decision to
@@ -51,16 +54,22 @@ from its first release.
   (`bindings/z88dk/uartzx_next.lst`, `uartzx_divmmc.lst`, `uartzx_ay.lst`,
   sources in `bindings/z88dk/lib/`): build the list into a library once and
   link it with `-l`. A C program that calls `uartzx_init`, `uartzx_write` and
-  `uartzx_read` (`zsdcc`) grows by `88 B` on divMMC, `227 B` on Next and
-  `358 B` on AY, against `570 B`, `1489 B` and `924 B` with the single
+  `uartzx_read` (`zsdcc`) grows by `88 B` on divMMC, `218 B` on Next and
+  `358 B` on AY, against `557 B`, `1457 B` and `872 B` with the single
   objects. The libraries also serve assembly programs built with
-  `z88dk-z80asm`.
+  `z88dk-z80asm`: besides the entry points and the core constants, they
+  export `UART_DMA_RX_MAX` and the constants of the IM2 leaf.
 - `z88dk` C bindings for the AY backend (`uartzx_ay.lst`, `uartzx_ay.asm`),
   with `uartzx_init_keep_mixer()` and `uartzx_esp_set_9600()`. Verified with
   `sccz80` and `zsdcc` (`sdcc_iy`, `sdcc_ix`) on the AY model, not on
-  hardware.
-- `uartzx_rx_errors()` and `UARTZX_ERR_RECOVERY` for every backend in
-  `uartzx.h`; divMMC, whose UART reports no receive errors, returns `0`.
+  hardware; the tests do not call `uartzx_esp_set_9600()` or the ring
+  functions from C. On AY `uartzx_ready()` sees only a second byte already
+  held: poll with `uartzx_read()`. `uartzx_ring_drain()` waits up to about
+  3.9 ms for each byte with interrupts off, and a byte that comes late
+  extends that to about 5.3 ms.
+- `uartzx_rx_errors()` on divMMC and AY too; 1.0.0 had it on Next only.
+  divMMC, whose UART reports no receive errors, returns `0`. On AY,
+  `UARTZX_ERR_RECOVERY` marks a flush that gave up.
 - Self-sizing includes for `sjasmplus`: `src/next_auto.inc`,
   `src/divmmc_auto.inc` and `src/ay_auto.inc` assemble the core and, through
   `IFUSED`, only the optional leaves whose entry points the program
@@ -68,8 +77,8 @@ from its first release.
 - Each routine of the 256-byte ring as a leaf of its own
   (`src/ring256_init.inc`, `_used`, `_free`, `_push`, `_pop`, `_drain`);
   `ring256.inc` still includes them all. The Next IM2 receiver now needs
-  `28 B` of common ring code with a single-byte consumer or `55 B` with batch reads.
-- `uart_ring_read` (`src/ring256_read.inc`, `44 B`) and `uartzx_ring_read()`
+  `28 B` of common ring code with a single-byte consumer or `53 B` with batch reads.
+- `uart_ring_read` (`src/ring256_read.inc`, `42 B`) and `uartzx_ring_read()`
   copy up to 255 queued bytes with one or two `LDIR` spans at 21 T per
   byte plus setup. The consumer publishes its tail after both spans.
 - Optional Next divisor tables for 19200, 38400, 460800 and 921600 baud
@@ -83,18 +92,18 @@ from its first release.
   `uartzx_baud_576000`. Not yet validated on hardware.
 - Tests for the above, and three new pins: the exact bytes
   `uart_dma_read_block` writes to the `zxnDMA` port, the stack the IM2 ISR
-  uses (`22 B` at most, the interrupted PC included; now stated in its
+  uses (`20 B` at most, the interrupted PC included; now stated in its
   header), and the ring on the AY backend.
 - A dated survey of other published Spectrum UART drivers in
   [docs/external-comparisons.md](docs/external-comparisons.md#7-survey-of-other-published-drivers-2026-12-07),
   marked as unpinned and unverified against raw source.
 - `divmmc_core_try.inc`: the fast divMMC core without the blocking
   `uart_write_fast`, for applications whose only single-byte transmitter is
-  `uart_try_write_fast`. Together they take 59 B, 24 B less than with the
-  blocking writer. [Integration](docs/integration.md#includes-abi-and-placement)
+  `uart_try_write_fast`. Together they take 59 B, 31 B less than with the
+  blocking writer and its default failure handler. [Integration](docs/integration.md#includes-abi-and-placement)
 - `next_core_try.inc`: the Next core without the blocking `uart_write`, for
   applications whose only single-byte transmitter is `uart_try_write`. With
-  `next_try_write.inc` it takes 175 B versus 233 B with the blocking writer.
+  `next_try_write.inc` it takes 175 B versus 224 B with the blocking writer.
   [Integration](docs/integration.md#simultaneous-next-rx-and-tx)
 - Next `uart_set_divisor` and `uartzx_set_divisor()` take a pointer to a
   single table entry. The 110 T routine never masks interrupts or accesses
@@ -104,62 +113,86 @@ from its first release.
   `uart_set_baud` in DE.
 - [Next IM2 game example](examples/next_im2_rx.inc) for re-arming after
   batch reads, with tests for residual input, backpressure and RX faults.
+  Call `game_im2_service` under DI after empty reads too: it detects framing
+  errors even when no byte reaches the FIFO.
 
 ### Changed
 
 - Next `uart_set_baud` and `uartzx_set_baud()` reuse the video timing saved
   by initialization. In the Z80 model, a rate change drops from 238 T
   and six port accesses to 163 T and three UART writes with interrupts
-  untouched. Each core saves 8 B of code. The [NEX probe](docs/next-probe.md)
+  untouched. `next_core.inc` saves 8 B of code. The [NEX probe](docs/next-probe.md)
   formats the ESP rate once at startup. Rebuild with the updated
   `next_vars.inc` or z88dk library. [Custom state layouts](docs/integration.md#next-compatible-adapter)
   need one extra writable byte, `uart_timing_cache: defb 0`.
-- divMMC / ZX-Uno `uart_read_block` fills a one-byte buffer in 134 T
-  without using the stack internally. At modelled frame delays of
-  308–312 T, a 256-byte call takes 90,681 T, down from 96,785 T. The
-  66 B routine uses two stack bytes while polling for another byte.
-- Next `uart_read_block` (57 B) fills a one-byte buffer in 110 T and
-  drains queued bytes at 61 T per byte, down from 73 T. `uart_read_block_now`
-  takes 64 T per byte (previously 66 T, +1 B). `uart_write_block_fast`
-  (80 B) sends one byte in 144 T and loops in 117 T per pair with space
-  in the FIFO, checking status before each byte. Empty sends without a
+- divMMC / ZX-Uno `uart_read_block` fills a one-byte buffer in 134 T, down
+  from 140 T. At modelled frame delays of 308–312 T, a 256-byte call takes
+  90,681 T, down from 96,785 T. The routine grows from 55 to 66 B
+  (`divmmc.inc` from 156 to 167 B) and now uses two stack bytes while
+  polling for another byte.
+- Next `uart_read_block` (57 B, up from 44 B) fills a one-byte buffer in
+  110 T and drains queued bytes at 61 T per byte, down from 73 T.
+  `uart_read_block_now` takes 64 T per byte (previously 66 T, +1 B).
+  `uart_write_block_fast` (80 B, up from 49 B) sends one byte in 144 T
+  (previously 141 T) and loops in 117 T per pair with space in the FIFO,
+  checking status before each byte. Empty sends without a
   latched failure now take 47 T instead of 19 T. Tests cover 65,535-byte
   sends and 32 KiB per direction at 2 Mbaud with 480 B already queued in
   RX. [Modelled timings](docs/design.md#block-and-ring-costs) exclude
   hardware waits.
 - The [common RX ring](docs/design.md#block-and-ring-costs) shrinks from
-  134 to 115 B and Next's fast drain from 72 to 57 B. Neither drain needs
-  `ring256_free.inc`. Both return in 54 T on an already full ring. A
+  134 to 113 B and Next's fast drain from 72 to 55 B. The fast drain no
+  longer needs `ring256.inc`. Both drains return in 43 T on a full ring. A
   successful push takes 96 T and a pop takes 84 T. An empty pop now takes
   44 T, up from 35 T. Tests cover interrupts during copies, full and
   wrapped rings, and RX errors at the page boundary.
 - Smaller C boolean returns save one byte per linked wrapper. Both library
   and whole-object tests now cover divMMC and Next with `new`, `sdcc_iy`
   and `sdcc_ix`.
+- Next `uart_write` handles its first status sample in the loop that takes
+  the later ones, which saves 9 B wherever `next_core.inc` is used. A byte
+  with room in the TX FIFO still takes 128 T. If that sample shows a full
+  FIFO or a new RX error, the call takes up to 50 T more, with the same
+  number of samples before it gives up. The deepest stack is still 12 bytes.
+  `uart_tx_idle` (18 B) and the AY `uart_flush` (36 B) save 2 B each; the
+  first takes 77 T instead of 67 T when TX is idle.
 - `uart_dma_read_block` (`src/next_dma_block.inc`) shrinks from `123 B` to
-  `105 B`, and its code around a burst from 559–573 T to 470–483 T. Every
-  port access and every result equalled the 1.0.0 routine in a one-off
-  differential run of 480 cases, which is not kept in the repository; the
-  suite pins the bytes written to the `zxnDMA` port. The new register flow
-  has not run on hardware.
-- `src/next_im2_ring.inc` shrinks from `93 B` to `91 B`: `uart_im2_enable`
-  restores the interrupt state with `ret po`.
-- `uart_esp_set_9600` (`src/ay_speed.inc`) shrinks from `350 B` to `126 B`.
+  `88 B`, and its code around a burst from 559–573 T to 529–542 T. The fixed
+  register values go out with `OTIR`, which changes only the high address
+  byte of port `0x6B`; the core does not decode it. The bytes written and the
+  results equalled the 1.0.0 routine in a one-off run of 2000 random cases,
+  which is not kept in the repository; the suite pins the bytes. The new
+  code has not run on hardware.
+- `src/next_im2_ring.inc` shrinks from `93 B` to `71 B`, and the handler
+  takes 533 T for one byte, down from 844 T. It no longer writes NextReg
+  `0xCA`, which in the core HDL clears only the software status bits and
+  does not affect the next interrupt. A program that reads bits 0–1 there
+  now finds them set until it clears them. The new code has not run on
+  hardware.
+- `uart_esp_set_9600` (`src/ay_speed.inc`) shrinks from `350 B` to `87 B`.
   The port values of a character are built on the stack during the previous
   stop bit instead of being stored. The call now keeps interrupts off for
-  21,864 T (6.2 ms at 3.5 MHz; 8802 T before) and uses `12 B` of stack. Bit
-  timing and register contract are unchanged.
+  22,452 T (6.4 ms at 3.5 MHz; 8802 T before) and uses `12 B` of stack. Its
+  writes go from port `0xBEFD` down to `0xB5FD`, which the AY
+  [decodes as its data port](docs/hardware.md#classic-zx). Bit timing and
+  register contract are unchanged.
 - The single objects `uartzx_next.asm` and `uartzx_divmmc.asm` are now made
   of the library modules and include every one of them, the new tables and
   ring routines too. Compared with 1.0.0, the same C program grows by
-  `119 B` on Next and `53 B` on divMMC. Link the library to omit unused code.
+  `87 B` on Next and `40 B` on divMMC. Link the library to omit unused code.
 - The bindings export the assembly names (`uart_*`, `UART_*`, `NEXTREG_*`)
   as public symbols; 1.0.0 exported only `_uartzx_*`.
 - The READMEs (four languages), `bindings/z88dk/README.md`,
   `docs/integration.md` and `docs/design.md` describe the above with
   measured sizes.
-- The [NEX probe](docs/next-probe.md) shrinks by 12 to 36 B depending on the
-  variant: its line comparison loads the buffer address itself.
+- The [NEX probe](docs/next-probe.md) uses 33 to 65 B less depending on the
+  variant: its line comparison loads the buffer address itself, it prepares
+  the fast rate once and, except in the block comparison, the driver
+  routines it includes are smaller. The padded image keeps its size.
+- The installation commands in the four READMEs and the
+  [dependency guide](docs/dependency-integration.md) pin `934da08` instead of
+  `101f7e0`, which has the code of 1.0.0 and lacks the `z88dk` library lists
+  and the leaves added since.
 
 ### Removed
 
@@ -169,22 +202,15 @@ from its first release.
 
 ### Fixed
 
-- Corrected the code size range for full drivers with `send.inc` in all
-  four READMEs and the divMMC and Next totals in [design.md](docs/design.md).
-  A regression test checks the range against assembled code and state sizes.
+- [design.md](docs/design.md) gave 351 bytes for the complete Next backend
+  with its state; 1.0.0 took 356. A regression test now checks the size range
+  that the READMEs give for the full drivers with `send.inc`.
 - Two interrupts could restore the NextReg selector after the wrong register
   had supplied the Next baud index. Both cores now protect the timing read
   in `uart_init` and on first use of `uart_set_baud` with zeroed state.
   Initialize before enabling interrupts to avoid masking a short IRQ pulse
   during the 46 T read. Tests cover every 14-bit encoding and all starting
   phases of a 122 T interrupt period.
-- The [Next IM2 example](examples/next_im2_rx.inc) detects framing errors
-  even when no byte reaches the FIFO. Call `game_im2_service` under DI
-  after empty reads too. This costs 13 B in the example and no extra RAM.
-- The [fast divMMC loop](examples/divmmc_duplex_shared.inc) could return
-  busy early with RX pending during a long TX stall. It now covers a 2496 T
-  injected delay in emulation with the same 16-poll limit, code size and
-  steady 3.5 MHz timing. This retry adjustment has only been tested in emulation.
 - Classic tests and documentation now distinguish simulated delays from
   fixed ZX clocks. Next baud examples use the actual video timing index
   even on HDMI.
@@ -193,22 +219,37 @@ from its first release.
   only 3 T to spare after 574 fast TX bytes. At 575 bytes RX overflows.
   The integration guide documents this boundary and the stack space
   needed if the TX FIFO fills.
-- The [polling example](examples/game_frame_loop.inc) and integration guide
-  now distinguish paced messages from continuous RX and separate polling
-  from IM2. One drain per 50 Hz frame cannot handle 2 Mbaud without flow
-  control. The Next ring recipes include the required `next_read_block_now.inc`
-  and use the measured batch-reader sizes.
-- `bindings/z88dk/README.md` left `uartzx_baud_576000` out of its list of
-  baud tables.
-- The installation commands in the four READMEs and the
-  [dependency guide](docs/dependency-integration.md) pinned `101f7e0`, which
-  lacks the `z88dk` library lists and several leaves the READMEs use. They
-  now pin `ec2fb39`.
-- The [polling guide](docs/integration.md#polling-and-interrupt-driven-games),
-  READMEs and example state that on divMMC / ZX-Uno a call usually moves one
-  byte per direction, about 50 B/s at one call per 50 Hz frame.
-- `bindings/z88dk/README.md` said `uartzx_ring_drain()` never blocks. On AY
-  it listens for up to about 3.9 ms per byte with interrupts off.
+- The [polling example](examples/game_frame_loop.inc), the
+  [integration guide](docs/integration.md#polling-and-interrupt-driven-games)
+  and the READMEs now distinguish paced messages from continuous RX and
+  separate polling from IM2. On divMMC / ZX-Uno a call usually moves one
+  byte per direction, about 50 B/s at one call per 50 Hz frame. On the Next,
+  one drain per frame cannot handle 2 Mbaud without flow control. The Next
+  ring recipes include the required `next_read_block_now.inc` and use the
+  measured batch-reader sizes.
+- The four READMEs and the integration guides asked for `-I <dir>`, which
+  `z88dk-z80asm` rejects; they now write `-I<dir>`. The Classic recipe of
+  the READMEs names `divmmc_fast.inc`, the file its 88 B belong to:
+  `divmmc_fast_open.inc` runs into whatever follows it. The totals row says
+  what it leaves out and a second one adds the ring, DMA and IM2 leaves.
+- `uartzx.h` and `bindings/z88dk/README.md` state that `uartzx_esp_reset()`
+  needs interrupts enabled. z88dk starts `+zxn` programs with `DI`, so the
+  documented build stopped in its `HALT` with the ESP held in reset.
+- The Next battery build of the [NEX probe](docs/next-batch.md) counted
+  bytes received between the four `CIPSEND` payloads of a chunk as RX/TX
+  overlap, so it could report overlap where there was none. It now counts
+  inside the payload loops only. The published run keeps its figures, with a
+  note; its integrity checks are not affected.
+- The [NEX probe guide](docs/next-probe.md) lists the five rates the probe
+  tries. With the ESP at any other it stops without a report.
+- [examples/classic_uart.inc](examples/classic_uart.inc) lost its loop count
+  if the application's `_frame_wait` changed B, as a C function may.
+- The IM2 header and the [integration guide](docs/integration.md#polling-and-interrupt-driven-games)
+  state that `uart_im2_disable` does not cancel a request already latched.
+- `tools/compare_ports.py` names the changed files of `src/` that it does
+  not run; before, it reported no differences for them.
+- A batch test of the probe collector failed at times with
+  `BrokenPipeError`, depending on which side closed the socket first.
 - The headers of `next_core.inc`, `next_im2_ring.inc`, `next_reset.inc` and
   `next_esp_reset.inc` state which NextReg each routine leaves selected.
 

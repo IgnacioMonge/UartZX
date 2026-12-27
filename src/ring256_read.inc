@@ -21,13 +21,12 @@ uart_ring_read_count:
     add a, l
     jr nc, uart_ring_read_copy
     jr z, uart_ring_read_copy   ; exact page end, no second span
-    ld b, a                     ; B = bytes across the wrap
-    ld a, c
-    sub b
+    push af                     ; bytes across the wrap
+    xor a
+    sub l
     ld c, a                     ; C = bytes to page end
-    ld a, b
-    ld b, 0
     ldir
+    pop af
     dec h                       ; return to the ring page with L = 0
     ld c, a
 uart_ring_read_copy:

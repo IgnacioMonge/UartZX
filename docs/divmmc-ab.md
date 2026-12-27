@@ -188,6 +188,12 @@ for 115200 baud. Both calibrations gave 70,900.9375 T/frame and 1416 residual
 counts at the start. Time in seconds assumes the declared 3.5 MHz. The frame
 period in T-states does not establish the oscillator frequency in Hz.
 
+That period is about 7 T short. The tool of that day charged 96 T for the frame
+interrupt, whose path takes 106 T. With the full charge the same raw count,
+32,367, gives 70,908 T, the 228 × 311 T of the 128 and +3 families. The
+tables here and in the next section keep the figures as published: the
+difference is 0.01%, about 350 T in 48 frames.
+
 | 8192 B each way | Frames | Residual | Time in T-states | Nominal ms | kB/s per direction |
 |---|---:|---:|---:|---:|---:|
 | A, standard | 48 | 404 | 3,453,845 ± 924 | 986.813 | 8.3015 |
@@ -264,7 +270,8 @@ inside the calls and drained 1676 B afterward. All eight calls with no
 free RX slot left the byte held. The diagnostic used at most 18 B of stack
 in the duplex windows and 20 B over the entire run.
 
-The pre- and post-run calibrations agreed at 70,900.9375 T/frame. In each
+The pre- and post-run calibrations agreed at 70,900.9375 T/frame, which is
+70,908 T with the [whole interrupt counted](#sub-frame-result-2026-12-12). In each
 direction 508 clean samples again gave (307, 312] T under a constant-delay
 assumption. The previous loop polled 306 T after writing. In the new steady
 path the model polls RX 318 T after reading and TX 315 T after writing.

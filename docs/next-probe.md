@@ -1,9 +1,9 @@
 # Next hardware telemetry probe
 
-> The hardware runs recorded here used the driver code of 2026-11-17. A size
-> pass on 2026-11-22 changed bytes in some of the routines the probe includes
-> (listed under [evidence limits](integration.md#evidence-limits)) and the
-> runs were not repeated; sizes quoted below are those of the run.
+> The 2026-11-17 hardware runs recorded here used the driver code of that day.
+> A size pass on 2026-11-22 changed bytes in some of the routines the probe
+> includes (listed under [evidence limits](integration.md#evidence-limits)) and
+> those runs were not repeated; sizes quoted below are those of the run.
 
 `examples/next_probe.asm` builds a standalone, sjasmplus-only `UXPROBE.NEX`.
 `tools/next_probe.py` builds a run-matched image and collects its TCP diagnostic
@@ -44,10 +44,13 @@ the same saved timing. The Z80 model measures 163 T including RET, three
 UART writes and no interrupt masking per change. Flow control has its own
 separate critical section.
 
-The probe finds an inherited UART rate from the library's baud tables, uses
-volatile `AT+UART_CUR`, selects active RX with `AT+CIPRECVMODE=0` and disables
-extended IPD headers before opening a temporary diagnostic server. It does not
-change credentials, write ESP flash, reset the ESP or write the Next's SD card.
+The probe finds an inherited UART rate by trying 2000000, 1152000, 115200,
+57600 and 9600 baud, in that order. With the ESP at any other rate it stops
+with a red border and sends no report: set the ESP to one of those first.
+The probe then uses volatile `AT+UART_CUR`, selects active RX with
+`AT+CIPRECVMODE=0` and disables extended IPD headers before opening a
+temporary diagnostic server. It does not change credentials, write ESP
+flash, reset the ESP or write the Next's SD card.
 The probe sends DONE before `AT+CIPSERVER=0` because the ESP may close the
 active connection when it stops listening. It also issues `AT+CIPCLOSE=0`
 for firmware that leaves the client connected, then restores the previous

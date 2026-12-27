@@ -425,6 +425,33 @@ class BatchCpu(unittest.TestCase):
         self.assertEqual(esp.divisors[0], 243)
         self.assertEqual(esp.regs, {5: 0xA1, 7: 2})
 
+    def test_overlap_excludes_rx_between_payloads(self):
+        code, symbols = assemble_probe("PROBE_BATCH=1", plan=[
+            (1, 0, 0, 3, 50, 0, 5, 8192, 8192, 0)])
+
+        class SerialEsp(BatchEsp):
+            """Hold +IPD data back while a payload is being taken."""
+
+            def inp(self, port):
+                if port != 0x133B or not self.payload or self.length != 2048:
+                    return super().inp(port)
+                held = self.segments, self.controlled
+                self.segments, self.controlled = deque(), deque()
+                try:
+                    return super().inp(port)
+                finally:
+                    self.segments, self.controlled = held
+
+        esp = SerialEsp()
+        driver = BatchDriver((), esp, linked=({0x8000: code}, symbols))
+        esp.driver = driver
+        driver.LIMIT = 200_000_000
+        driver.call("probe_run")
+        self.assertFalse(driver.carry)
+        result = next(r for r in esp.reports if r[4] == 10)
+        self.assertEqual((result[7], int.from_bytes(result[16:18], "little")), (0, 8192))
+        self.assertEqual(int.from_bytes(result[26:28], "little"), 0)
+
 
 class ReconnectCpu(unittest.TestCase):
     @classmethod

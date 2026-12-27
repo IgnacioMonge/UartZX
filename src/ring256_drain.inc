@@ -6,7 +6,8 @@ uart_ring_drain:
     ld a, h
     sub l
     dec a                       ; free = tail - head - 1, modulo 256
-    jr z, uart_ring_drain_full
+    scf
+    ret z                       ; A = 0, CF=1: the ring is full
     cp b
     jr c, uart_ring_drain_cap
     ld a, b
@@ -33,7 +34,4 @@ uart_ring_drain_done:
     xor l
     sub 1                       ; CF=1 only if head == tail - 1
     ld a, d
-    ret
-uart_ring_drain_full:
-    scf
     ret

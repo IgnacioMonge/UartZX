@@ -131,6 +131,13 @@ uses NextReg 05 bit 2, per the
 | 115200 | 12 | 3240 | 26542080 | 3652.516 | 23224320 |
 | 2000000 | 12 | 7102 | 58179584 | 3649.248 | 50862080 |
 
+Read the last column as an upper limit. The image of this run kept its
+overlap flag set between the four `CIPSEND` payloads of a chunk, so it also
+counted bytes received while waiting for `SEND OK`, the next command and its
+prompt. The column alone does not prove that RX and TX were simultaneous.
+Payload checks, error counts and times are not affected. The probe now counts
+inside the payload loops only, and the battery has not been repeated with it.
+
 Endurance totaled 7301.764 s (2 h 1 min 41.764 s), with 10342 symmetric chunks
 and **169443328 B of verified payload** across both directions. Every endurance
 payload matched and reported zero mismatches/UART errors. Both rates therefore

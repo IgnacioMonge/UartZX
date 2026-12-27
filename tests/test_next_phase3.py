@@ -147,12 +147,12 @@ class NextPhase3(unittest.TestCase):
     def test_assembly_parity_sizes_and_separate_object_link(self):
         cases = (
             ("next_dma_block", ("next_core.inc", "next_dma_block.inc"), ("next_vars.inc",),
-             ("uart_init", "uart_dma_read_block"), CORE["next"] + 105),
+             ("uart_init", "uart_dma_read_block"), CORE["next"] + 88),
             ("next_im2_ring", ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
                                "next_ring256_fast.inc", "next_im2_ring.inc"),
              ("next_vars.inc", "ring256_vars.inc"),
              ("uart_init", "uart_ring_init", "uart_im2_enable", "uart_im2_disable", "uart_im2_rx_isr"),
-             CORE["next"] + 30 + 115 + 57 + 91),
+             CORE["next"] + 30 + 113 + 55 + 71),
         )
         for name, code_parts, var_parts, pubs, expected_code in cases:
             with self.subTest(leaf=name), tempfile.TemporaryDirectory() as tmp:
@@ -198,10 +198,10 @@ class NextPhase3(unittest.TestCase):
                             "next_ring256_fast.inc", "next_dma_block.inc", "next_im2_ring.inc",
                             "next_read_near_full.inc"),
              ("next_vars.inc", "ring256_vars.inc"),
-             CORE["next"] + 30 + 115 + 57 + 105 + 91 + 34, 6),
+             CORE["next"] + 30 + 113 + 55 + 88 + 71 + 34, 6),
             ("try_combo", ("next_core_try.inc", "next_dma_block.inc", "next_read_near_full.inc"),
              ("next_vars.inc",),
-             143 + 105 + 34, 3),
+             143 + 88 + 34, 3),
         )
         for name, code_parts, var_parts, expected_code, expected_bss in cases:
             with self.subTest(combo=name), tempfile.TemporaryDirectory() as tmp:
@@ -215,7 +215,7 @@ class NextPhase3(unittest.TestCase):
         # Verify exact individual core/DMA/BSS byte budgets stayed unchanged.
         for parts, expected in (
             (("next_core.inc", "next_vars.inc"), CORE["next"] + STATE["next"]),
-            (("next_core.inc", "next_dma_block.inc", "next_vars.inc"), CORE["next"] + 105 + STATE["next"]),
+            (("next_core.inc", "next_dma_block.inc", "next_vars.inc"), CORE["next"] + 88 + STATE["next"]),
         ):
             with self.subTest(parts=parts), tempfile.TemporaryDirectory() as tmp:
                 tmp = Path(tmp)
@@ -253,10 +253,11 @@ class NextPhase3(unittest.TestCase):
         self.assertEqual((d.carry, d.m.hl, d.m.bc, d.m.iff1, d.m.ix, d.m.iy),
                          (True, BUFFER + 384, 384, True, 0x1234, 0x5678))
         self.assertEqual(uart.dma_transfers, [("rx", 0x143B, BUFFER, 384)])
-        # The program validated on a physical Next, write for write: port, order and values.
-        self.assertEqual(uart.dma_writes, [(0x006B, value) for value in (
+        # The program validated on a physical Next, value for value and in order.
+        # OTIR varies the high address byte; the core decodes only 0x6B.
+        self.assertEqual([value for _, value in uart.dma_writes], [
             0xC3, 0x7D, 0x3B, 0x14, 384 & 0xFF, 384 >> 8, 0x2C, 0x10, 0xAD,
-            BUFFER & 0xFF, BUFFER >> 8, 0x82, 0xCF, 0x87)])
+            BUFFER & 0xFF, BUFFER >> 8, 0x82, 0xCF, 0x87])
 
         d.call("uart_read_block_now", hl=BUFFER + 384, b=16)
         self.assertEqual((d.carry, d.m.hl, d.m.d), (True, BUFFER + 400, 0))
@@ -284,8 +285,8 @@ class NextPhase3(unittest.TestCase):
     def test_im2_isr_stack_use(self):
         parts = ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
                  "next_ring256_fast.inc", "next_im2_ring.inc", "next_vars.inc", "ring256_vars.inc")
-        for head, feed, depth in ((0, b"abc", 14), (0, [None], 18),
-                                  (255, b"abc", 16), (255, [0x41, None, 0x42], 20)):
+        for head, feed, depth in ((0, b"abc", 12), (0, [None], 16),
+                                  (255, b"abc", 14), (255, [0x41, None, 0x42], 18)):
             with self.subTest(head=head, feed=feed):
                 uart = NextIm2Uart()
                 d = Driver(parts, uart)
@@ -298,10 +299,10 @@ class NextPhase3(unittest.TestCase):
                 d.m.memory[STACK - 64 : STACK] = bytes([0xA5]) * 64
                 d.call("uart_im2_rx_isr", iff1=False, iff2=False)
                 used = STACK - next(a for a in range(STACK - 64, STACK) if d.m.memory[a] != 0xA5)
-                # Below the interrupted PC, which the interrupt itself pushed: 22 bytes at most.
+                # Below the interrupted PC, which the interrupt itself pushed: 20 bytes at most.
                 self.assertEqual(used, depth)
 
-    def test_im2_enable_disable_and_isr_drain_wrap_ack_and_backpressure(self):
+    def test_im2_enable_disable_and_isr_drain_wrap_and_backpressure(self):
         uart = NextIm2Uart(int_en_2=0x54)
         parts = ("next_core.inc", "next_read_block_now.inc", "ring256.inc",
                  "next_ring256_fast.inc", "next_im2_ring.inc", "next_vars.inc", "ring256_vars.inc")
@@ -327,7 +328,7 @@ class NextPhase3(unittest.TestCase):
 
         burst = bytes((0xA0 + i) & 0xFF for i in range(40))
         uart.feed(burst)
-        uart.int_stat_2 = 0x06  # bit 1 = UART0 RX near-full, bit 2 = UART0 TX (must survive!)
+        uart.int_stat_2 = 0x06  # bit 1 = UART0 RX near-full, bit 2 = UART0 TX
         uart.nextreg = 0x11     # caller active NextReg before interrupt
 
         d.call("uart_im2_rx_isr", iff1=False, iff2=False,
@@ -336,8 +337,8 @@ class NextPhase3(unittest.TestCase):
                          (0x9942, 0x1234, 0x5678, 0x9ABC, 0xDEAD, 0xBEEF))
         self.assertEqual((d.m.iff1, d.m.iff2), (True, True))
         self.assertEqual(uart.nextreg, 0x11)
-        self.assertEqual(uart.stat2_acks[-1], 0x03)
-        self.assertEqual(uart.int_stat_2, 0x04)  # bit 2 untouched
+        # Early-RETI clears the request; the software status in 0xCA is the application's.
+        self.assertEqual((uart.stat2_acks, uart.int_stat_2), ([], 0x06))
         self.assertEqual(uart.int_en_2, 0x56)    # still armed
 
         got = []

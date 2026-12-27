@@ -66,6 +66,11 @@ board separately.
   in software without a FIFO. At 9600 baud the two PAL profiles give
   364.6 or 369.5 T/bit. The ESP must honour CTS. Coordinate audio and
   interrupts with the [driver contract](design.md).
+- The optional [speed command](../src/ay_speed.inc) writes the AY data port
+  at `#BEFD` down to `#B5FD`. The [128 decodes only A15, A14 and A1](https://worldofspectrum.org/faq/reference/ports.htm)
+  for it, and [Fuse 1.5.7](https://sources.debian.org/src/fuse-emulator/1.5.7%2Bdfsg1-4/peripherals/ay.c) gives the +3 the
+  same mask (`#C002`). These are published sources, not a measurement: check
+  any add-on that claims one of those addresses.
 
 Classic video uses 256 × 192 pixels, 8 × 8 attribute cells and 6912 bytes
 per screen. The ULA handles keyboard, tape and beeper through `#FE`.
@@ -217,7 +222,11 @@ calculations and physical measurements separate:
 |---|---:|---:|---:|---|---|
 | `uart_read_block_now` (`next_read_block_now.inc`) | 30 B | 64 | 78 (`64 + 14` reads) | No / No | Model only (30 B rewrite postdates 2026-12-01 HW run) |
 | `uart_read_near_full` (`next_read_near_full.inc`) | 34 B | 34 | 41 (`34 + 7` reads) | No / No | Model only (physical Next HW pending) |
-| `uart_dma_read_block` (`next_dma_block.inc`) | 105 B | 470–483 setup | 6 bus (`dma.vhd` 3+3) + setup | Yes / Yes | 1.0.0 body (`123 B`) verified on 3.02.04; 105 B rewrite model only |
+| `uart_dma_read_block` (`next_dma_block.inc`) | 88 B | 529–542 setup | 6 bus (`dma.vhd` 3+3) + setup | Yes / Yes | 1.0.0 body (`123 B`) verified on 3.02.04; 88 B rewrite model only |
+
+The DMA leaf programs port `#6B` with `OTIR`, which leaves its count on the
+high address byte. [`ports.txt`](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/blob/b047011d82bf3086f2b7db76451c6254506f5fe8/cores/zxnext/ports.txt) decodes only the
+low byte of that port (`XXXX XXXX 0110 1011`).
 
 ## divMMC
 
@@ -264,8 +273,8 @@ The design's 24 MHz parameter belongs to the peripheral.
    `#0F` and `#11`. Record bank placement for code, stack and buffers.
 2. On Classic use the model's fixed clock. **304 T** is calculated at 3.5 MHz.
    The **308–312 T** from the [divTIESUS calibration](divmmc-ab.md#why-the-304-t-model-overestimates-b)
-   fit the observations. The measured 70900.9375 T/frame alone cannot identify
-   the oscillator frequency. The 2431–2496 T intervals in the
+   fit the observations. The measured 70908 T/frame, [published as 70900.9375](divmmc-ab.md#sub-frame-result-2026-12-12),
+   cannot identify the oscillator frequency on its own. The 2431–2496 T intervals in the
    [stress tests](../tests/test_classic.py) inject peripheral delays. Never
    interpret them as ZX turbo modes.
 3. Check one-byte and long blocks, pending RX, busy TX, timeouts and errors.

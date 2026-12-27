@@ -13,7 +13,8 @@ uart_ring_drain_fast:
     ld a, h
     sub l
     dec a                       ; free = tail - head - 1, modulo 256
-    jr z, uart_ring_df_full
+    scf
+    ret z                       ; A = 0, CF=1: the ring is full
     cp b
     jr c, uart_ring_df_cap
     ld a, b
@@ -48,7 +49,4 @@ uart_ring_df_done:
     xor l
     sub 1                       ; CF=1 only if head == tail - 1
     ld a, b
-    ret
-uart_ring_df_full:
-    scf
     ret

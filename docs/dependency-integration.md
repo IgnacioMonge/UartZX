@@ -8,12 +8,12 @@ commit; ordinary builds do not select a newer revision or require network access
 ## Add it once
 
 Run these commands from your application repository. The example pins the
-reviewed `ec2fb39` integration revision; select another commit only after
+reviewed `934da08` integration revision; select another commit only after
 checking it against your application's contracts.
 
 ```sh
 git submodule add -b main https://github.com/IgnacioMonge/UartZX.git vendor/UartZX
-git -C vendor/UartZX checkout --detach ec2fb398bfb63b8bbfb6b4a84035344205529d83
+git -C vendor/UartZX checkout --detach 934da08dca98442db2d79745d56c9e54549d6898
 git add .gitmodules vendor/UartZX
 ```
 
@@ -25,7 +25,8 @@ consumer or keep a second copied source tree.
 Include only the leaves your application uses, for example
 `vendor/UartZX/src/next_core.inc` and `vendor/UartZX/src/next_vars.inc`.
 Keep code/state placement and ABI declarations in your existing assembly roots.
-For z88dk, add `-I vendor/UartZX/src` where nested includes need a search path.
+For z88dk, add `-Ivendor/UartZX/src`, without a space, where nested includes need a
+search path.
 Make the selected `.inc` files build dependencies so an update rebuilds callers.
 See the [integration contracts](integration.md) before changing a selection.
 

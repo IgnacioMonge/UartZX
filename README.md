@@ -7,8 +7,8 @@ Shared Z80 assembly ESP Wi-Fi UART drivers and `z88dk` C bindings for ZX Spectru
 | Backend | Hardware & baud | Minimal core | Compatible full | State RAM | Previous test results |
 |---|---|---:|---:|---:|---|
 | **divMMC / ZX-Uno** | `#FC3B`/`#FD3B` (divTIESUS, ZX-Uno), fixed `115200` | `77 B` | `167 B` | `1 B` | Physical divTIESUS at 3.5 MHz · [sustained duplex](docs/divmmc-ab.md#fast-duplex-on-divtiesus-2026-12-12) `9.654 kB/s` per direction (`+16.30%`) |
-| **ZX Spectrum Next** | Internal UART `#133B`–`#163B`, `115200`–`2000000` | `201 B` | `359 B` | `3 B` | Physical Next (`core 3.02.04`, `2 Mbaud`): `44/44` battery, `5 min` duplex, `80.0 KiB/s` ring, `zxnDMA` RX, `47.06 KiB/s` IM2 |
-| **AY-3-8912** | Bit-banged port A, fixed `9600` (`48K`/`128K`) | `332 B` | `435 B` | `3 B` | Bit/frame-exact emulation (`48K`, `128K`, ±2.5% drift); hardware probe pending |
+| **ZX Spectrum Next** | Internal UART `#133B`–`#163B`, `9600`–`2000000` | `192 B` | `350 B` | `3 B` | Physical Next (`core 3.02.04`, `2 Mbaud`): `44/44` battery, `5 min` duplex, `80.0 KiB/s` ring, `zxnDMA` RX, `47.06 KiB/s` IM2 |
+| **AY-3-8912** | Bit-banged port A, fixed `9600` (`48K`/`128K`) | `332 B` | `433 B` | `3 B` | Bit/frame-exact emulation (`48K`, `128K`, ±2.5% drift); hardware probe pending |
 
 [Hardware reference](docs/hardware.md) · [Español](docs/hardware.es.md) — ZX models and fixed clocks, Next KS1–KS3, divMMC boards and UARTs.
 
@@ -18,13 +18,13 @@ Shared Z80 assembly ESP Wi-Fi UART drivers and `z88dk` C bindings for ZX Spectru
 
 | Your goal | What to include / link | Code + state | Notes |
 |---|---|---:|---|
-| **C program (`z88dk`: `sccz80`, `sdcc_iy`, `sdcc_ix`)** | [uartzx.h](bindings/z88dk/uartzx.h) + the library built from [uartzx_next.lst](bindings/z88dk/uartzx_next.lst), [uartzx_divmmc.lst](bindings/z88dk/uartzx_divmmc.lst) or [uartzx_ay.lst](bindings/z88dk/uartzx_ay.lst) | From `+88 B` (divMMC), `+227 B` (Next), `+358 B` (AY) | The linker takes only what the program calls (figures: `init` + `read` + `write`, `zsdcc`); all UART logic stays in Z80 ASM; see [z88dk C bindings](bindings/z88dk/README.md) |
+| **C program (`z88dk`: `sccz80`, `sdcc_iy`, `sdcc_ix`)** | [uartzx.h](bindings/z88dk/uartzx.h) + the library built from [uartzx_next.lst](bindings/z88dk/uartzx_next.lst), [uartzx_divmmc.lst](bindings/z88dk/uartzx_divmmc.lst) or [uartzx_ay.lst](bindings/z88dk/uartzx_ay.lst) | From `+88 B` (divMMC), `+218 B` (Next), `+358 B` (AY) | The linker takes only what the program calls (figures: `init` + `read` + `write`, `zsdcc`); all UART logic stays in Z80 ASM; see [z88dk C bindings](bindings/z88dk/README.md) |
 | **ASM that sizes itself (`sjasmplus`)** | `src/<backend>_auto.inc` + `src/<backend>_vars.inc` | Core + referenced leaves | `IFUSED` assembles an optional leaf only when the program references its entry point; same bytes as picking the leaves by hand |
-| **Drop-in ASM across backends** | `src/<backend>.inc` + `src/send.inc` + `src/<backend>_vars.inc` | `191–459 B` + `1–3 B` | Identical entry points across divMMC, Next, AY |
-| **Next bulk transfers (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_vars.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + `next_read_block_now.inc` + RX by `next_dma_block.inc`, or by `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `ring256_vars.inc` | `+295 B` (DMA) or `+302 B` + `3 B` + `256 B` ring | Use CPU TX. Drain the DMA tail with `uart_read_block_now` or consume ring batches with `uart_ring_read`. |
-| **Next asynchronous RX via IM2 (`core >= 3.02.00`)** | `next_core.inc` + `next_vars.inc` + `next_read_block_now.inc` + `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` + `next_im2_rx.inc` | `+287 B` + `3 B` + `256 B` ring | Only the ISR drains RX while armed. After each `uart_ring_read`, even an empty one, call [`game_im2_service` under DI](examples/next_im2_rx.inc) to catch framing errors and re-arm as needed. |
+| **Drop-in ASM across backends** | `src/<backend>.inc` + `src/send.inc` + `src/<backend>_vars.inc` | `191–457 B` + `1–3 B` | Identical entry points across divMMC, Next, AY |
+| **Next bulk transfers (`2 Mbaud`, RTS/CTS)** | `next_core.inc` + `next_vars.inc` + `next_baud_khz.inc` + `next_baud_2000000.inc` + `next_flow.inc` + `next_write_block.inc` + `next_read_block_now.inc` + RX by `next_dma_block.inc`, or by `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `ring256_vars.inc` | `+278 B` (DMA) or `+298 B` + `3 B` + `256 B` ring | Use CPU TX. Drain the DMA tail with `uart_read_block_now` or consume ring batches with `uart_ring_read`. |
+| **Next asynchronous RX via IM2 (`core >= 3.02.00`)** | `next_core.inc` + `next_vars.inc` + `next_read_block_now.inc` + `ring256_init.inc` + `ring256_read.inc` + `next_ring256_fast.inc` + `next_im2_ring.inc` + `ring256_vars.inc` + `next_im2_rx.inc` | `+263 B` + `3 B` + `256 B` ring | Only the ISR drains RX while armed. After each `uart_ring_read`, even an empty one, call [`game_im2_service` under DI](examples/next_im2_rx.inc) to catch framing errors and re-arm as needed. |
 | **Next or Classic polling** | `GAME_RING_DRAIN` + `GAME_TRY_WRITE` + `game_frame_loop.inc` | `+29 B` | For paced messages only. On divMMC / ZX-Uno a call usually moves one byte each way. At 2 Mbaud, service RX between frames or negotiate RTS/CTS. See the [polling example](examples/game_frame_loop.inc). |
-| **Classic tight RAM or interleaved duplex** | `divmmc_fast_open.inc` + app fail handler (`examples/classic_uart.inc`), add `divmmc_try_write_fast.inc` for duplex | `88 B` + `1 B` (`+25 B` duplex) | [Standard](examples/divmmc_duplex.inc) (`63 B`). [Fast sustained duplex](examples/divmmc_duplex_shared.inc) (`157 B`). |
+| **Classic tight RAM or interleaved duplex** | `divmmc_fast.inc` + app fail handler (`examples/classic_uart.inc`), add `divmmc_try_write_fast.inc` for duplex | `88 B` + `1 B` (`+25 B` duplex) | [Standard](examples/divmmc_duplex.inc) (`63 B`). [Fast sustained duplex](examples/divmmc_duplex_shared.inc) (`157 B`). |
 | **AY keeping tone/noise music settings** | `ay_init_keep_mixer.inc` before `ay_core.inc` | `+43 B` | Preserves PSG mixer register bits outside port A |
 
 ---
@@ -35,11 +35,11 @@ For maintained projects, pin UartZX as a Git submodule at a reviewed commit (see
 
 ```sh
 git submodule add -b main https://github.com/IgnacioMonge/UartZX.git vendor/UartZX
-git -C vendor/UartZX checkout --detach ec2fb398bfb63b8bbfb6b4a84035344205529d83
+git -C vendor/UartZX checkout --detach 934da08dca98442db2d79745d56c9e54549d6898
 git add .gitmodules vendor/UartZX
 ```
 
-To copy `src/` directly instead, keep the `src/` directory layout intact. For `z88dk-z80asm`, pass `-I UartZX/src` so nested includes resolve; `sjasmplus` resolves them relative to the including file.
+To copy `src/` directly instead, keep the `src/` directory layout intact. For `z88dk-z80asm`, pass `-IUartZX/src` so nested includes resolve; `sjasmplus` resolves them relative to the including file.
 
 ---
 
@@ -165,7 +165,7 @@ Every backend exposes the same portable core (exact register contracts and T-sta
 | `uart_init` | — | Driver ready, latches cleared |
 | `uart_read` | — | `CF=1, A=byte`, or `CF=0`: empty or blocked by RX error |
 | `uart_read_raw` | — | Reads bypassing prior RX errors while still latching new ones |
-| `uart_ready` | — | `CF=1` when `uart_read` has a byte waiting (non-destructive) |
+| `uart_ready` | — | `CF=1` when `uart_read` has a byte waiting (non-destructive). On AY it only sees a second byte already held: poll with `uart_read` |
 | `uart_write` | `A=byte` | `CF=0` sent, `CF=1` failed; preserves `A, BC, DE, HL` |
 | `uart_flush` | — | Discards pending input and clears RX errors on success (`CF=1` if timed out) |
 | `uart_read_block` | `HL=buf, B=room` | `HL=next, D=room left, CF=1` if full |
@@ -182,35 +182,36 @@ Each optional code leaf adds the bytes below and **0 B** of extra RAM unless not
 | `divmmc_tx_fail.inc` / `uart_tx_fail` | `7 B` | — | — | Default `uart_tx_failed = 1` latch |
 | `divmmc_try_write_fast.inc` / `uart_try_write_fast` | `25 B` | — | — | Non-blocking single-sample TX + pending-RX hint |
 | `<backend>_ready.inc` / `uart_ready` | `12 B` | `19 B` | `11 B` | Non-destructive RX availability check |
-| `<backend>_flush.inc` / `uart_flush` | `12 B` | `51 B` | `38 B` | Full input flush + RX error recovery |
+| `<backend>_flush.inc` / `uart_flush` | `12 B` | `51 B` | `36 B` | Full input flush + RX error recovery |
 | `<backend>_read_block.inc` / `uart_read_block` | `66 B` | `57 B` | `11 B` | Bounded block RX |
 | `send.inc` (`send_string` `10 B` + `send_block` `14 B`) | `24 B` | `24 B` | `24 B` | Portable string and block TX |
-| `ring256.inc` + `ring256_vars.inc` | `115 B + 3 B` | `115 B + 3 B` | `115 B + 3 B` | 255-byte non-blocking ring; each routine is also a leaf: `ring256_init.inc` `11 B`, `_used` `9 B`, `_free` `10 B`, `_push` `20 B`, `_pop` `17 B`, `_drain` `48 B` |
-| `ring256_read.inc` / `uart_ring_read` | `44 B` | `44 B` | `44 B` | Copies up to `B` queued bytes out of the ring in one call (`21 T/byte`) |
-| `next_ring256_fast.inc` / `uart_ring_drain_fast` | — | `57 B` | — | Fast contiguous-span FIFO-to-ring drain |
-| `next_dma_block.inc` / `uart_dma_read_block` | — | `105 B` | — | `zxnDMA` RX bursts (`384 B` when `RX_NEAR_FULL`; RX-only) |
-| `next_im2_ring.inc` / `uart_im2_*` | — | `91 B` | — | Hardware IM2 UART0 RX ring ISR with Early-RETI (`core >= 3.02.00`) |
+| `ring256.inc` + `ring256_vars.inc` | `113 B + 3 B` | `113 B + 3 B` | `113 B + 3 B` | 255-byte non-blocking ring; each routine is also a leaf: `ring256_init.inc` `11 B`, `_used` `9 B`, `_free` `10 B`, `_push` `20 B`, `_pop` `17 B`, `_drain` `46 B` |
+| `ring256_read.inc` / `uart_ring_read` | `42 B` | `42 B` | `42 B` | Copies up to `B` queued bytes out of the ring in one call (`21 T/byte`) |
+| `next_ring256_fast.inc` / `uart_ring_drain_fast` | — | `55 B` | — | Fast contiguous-span FIFO-to-ring drain |
+| `next_dma_block.inc` / `uart_dma_read_block` | — | `88 B` | — | `zxnDMA` RX bursts (`384 B` when `RX_NEAR_FULL`; RX-only) |
+| `next_im2_ring.inc` / `uart_im2_*` | — | `71 B` | — | Hardware IM2 UART0 RX ring ISR with Early-RETI (`core >= 3.02.00`) |
 | `next_read_block_now.inc` / `uart_read_block_now` | — | `30 B` | — | Drains up to `B` bytes, returns on first empty FIFO |
 | `next_read_near_full.inc` / `uart_read_near_full` | — | `34 B` | — | CPU-only burst (`<= 256 B` when `RX_NEAR_FULL`, `34 T/byte` model, no `DI`/`0x6B`) |
 | `next_write_block.inc` / `uart_write_block_fast` | — | `80 B` | — | Fast CPU block TX ([`117 T`](docs/design.md#block-and-ring-costs) per ready pair, before Next wait states) |
 | `next_try_write.inc` / `uart_try_write` | — | `32 B` | — | Non-blocking single TX probe |
 | `next_flush_budget.inc` / `uart_flush_budget` | — | `51 B` | — | Sample-budgeted recovery flush |
-| `next_tx_idle.inc` / `uart_tx_idle` | — | `20 B` | — | Queries TX shift-register completion |
+| `next_tx_idle.inc` / `uart_tx_idle` | — | `18 B` | — | Queries TX shift-register completion |
 | `next_reset.inc` / `uart_esp_reset_*` | — | `23 B` | — | IFF-preserving ESP reset assert/release |
 | `next_esp_reset.inc` | — | `31 B` | — | Legacy frame-wait ESP reset |
 | `next_flow.inc` / `uart_flow_enable`, `_disable` | — | `32 B` | — | Hardware RTS/CTS toggle (after board/core check) |
 | `next_baud_khz.inc` | — | `32 B` | — | Effective ESP `AT+UART_CUR` rates indexed by `NextReg 0x11 & 7` |
 | `next_baud_*.inc` (`9600`/`19200`/`38400`/`57600`/`230400`/`460800`/`576000`/`921600`/`1152000`/`2000000`) | — | `16 B` each | — | Optional baud divisor tables (`115200` is in `next_core.inc`) |
 | `ay_init_keep_mixer.inc` / `uart_init_keep_mixer` | — | — | `43 B` | Keeps AY tone/noise bits intact |
-| `ay_speed.inc` / `uart_esp_set_9600` | — | — | `126 B` | Persistently sets ESP flash baud to `9600,8,1,0,2` (`6.2 ms` with interrupts off) |
+| `ay_speed.inc` / `uart_esp_set_9600` | — | — | `87 B` | Persistently sets ESP flash baud to `9600,8,1,0,2` (`6.4 ms` with interrupts off) |
 
 | Configuration total (code + state) | divMMC | Next | AY |
 |---|---:|---:|---:|
-| Minimal compatible duplex core | `77 + 1 B` | `201 + 3 B` | `332 + 3 B` |
+| Minimal compatible duplex core | `77 + 1 B` | `192 + 3 B` | `332 + 3 B` |
 | divMMC core without blocking writer (`divmmc_core_try.inc` + `divmmc_try_write_fast.inc`) | `59 + 1 B` | — | — |
 | Next core without blocking writer (`next_core_try.inc` + `next_try_write.inc`) | — | `175 + 3 B` | — |
-| Compatible full include (`<backend>.inc`) | `167 + 1 B` | `359 + 3 B` | `435 + 3 B` |
-| Full + `send.inc` + all optional leaves/tables/speed | `216 + 1 B` | `854 + 3 B` (polling core) | `585 + 3 B` |
+| Compatible full include (`<backend>.inc`) | `167 + 1 B` | `350 + 3 B` | `433 + 3 B` |
+| Full + `send.inc` + all optional leaves/tables/speed, without ring, DMA or IM2 | `216 + 1 B` | `843 + 3 B` | `544 + 3 B` |
+| The same with the ring leaves, DMA and IM2 (plus the `256 B` buffer) | `371 + 4 B` | `1212 + 6 B` | `699 + 6 B` |
 
 ### Backend contracts and limits
 

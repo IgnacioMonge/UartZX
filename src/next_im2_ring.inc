@@ -9,17 +9,21 @@
 ;   - Call uart_ring_init BEFORE uart_im2_enable so uart_ring_page is valid.
 ;   - While armed, only the ISR drains UART0 RX and advances uart_ring_head.
 ;     Main code consumes via uart_ring_pop or uart_ring_read. Mask RX or use
-;     DI during re-arm, error checks and recovery. TX status reads can also
-;     latch RX errors (non-atomic read/modify/write). Serialize each attempt
-;     with the ISR, using uart_try_write to keep the masked interval short.
+;     DI during re-arm, error checks and recovery; masking leaves a request
+;     already latched, see uart_im2_disable. TX status reads can also latch
+;     RX errors (non-atomic read/modify/write). Serialize each attempt with
+;     the ISR, using uart_try_write to keep the masked interval short.
 ;   - Anti-livelock, Early-RETI & NextReg 0xCA semantics (ZX Next FPGA VHDL / 3.02.04):
 ;     In im2_peripheral.vhd / im2_device.vhd, IM2 pending latch im2_int_req sets
 ;     only on a rising edge of uart0_rx_avail or uart0_rx_near_full while 0xC6
 ;     enables it, and clears ONLY on RETI (ED 4D) via o_isr_serviced -- writing
-;     NextReg 0xCA clears only software status int_status. At 2 Mbaud (5 us/B),
-;     draining before RETI hits a blind window where a byte arriving in the
-;     epilogue sets a rising edge that RETI immediately wipes while FIFO != 0,
-;     deadlocking future IRQs. Calling uart_im2_early_reti (DI; CALL ...; RETI)
+;     NextReg 0xCA clears only software status int_status, so the ISR does not
+;     write it: bits 0..1 stay set after the first byte until the application
+;     clears them. The 1.0.0 handler, which wrote it, ran on a physical Next;
+;     this one has not. At 2 Mbaud (5 us/B), draining before RETI hits a blind
+;     window where a byte arriving in the epilogue sets a rising edge that RETI
+;     immediately wipes while FIFO != 0, deadlocking future IRQs. Calling
+;     uart_im2_early_reti (DI; CALL ...; RETI)
 ;     BEFORE uart_ring_drain_fast clears im2_int_req and releases S_ISR->S_0
 ;     while IFF2=0 keeps IFF1=0 across T80N RETI; exiting via EI; RET leaves
 ;     zero blind window. Trade-off: Early-RETI releases o_dma_int for ANY
@@ -42,12 +46,16 @@
 ;                     Leaves NextReg 0xC6 selected at 0x243B.
 ;   uart_im2_disable  Clears NextReg 0xC6 bits 0..1 atomically preserving bits
 ;                     2..7 and IFF. Destroys A, BC, D; preserves E, HL, IX, IY.
-;                     Leaves NextReg 0xC6 selected at 0x243B.
+;                     Leaves NextReg 0xC6 selected at 0x243B. It does not cancel
+;                     a request already latched: after a call under DI the ISR
+;                     can still run once when interrupts come back. Before
+;                     polling RX or reusing the ring page run EI and NOP, then
+;                     empty the ring.
 ;   uart_im2_rx_isr   Hardware IM2 ISR entry for UART0 Rx. Preserves AF, BC,
 ;                     DE, HL, NEXTREG_SELECT (0x243B), IX, IY; clears HW IM2
 ;                     state via Early-RETI before drain and exits via EI ; RET.
-;                     Stack: 22 bytes at most, the interrupted PC included
-;                     (20 below it on a first-span error during a wrap).
+;                     Stack: 20 bytes at most, the interrupted PC included
+;                     (18 below it on a first-span error during a wrap).
 
 NEXTREG_INT_EN_2     EQU 0xC6
 NEXTREG_INT_STAT_2   EQU 0xCA
@@ -83,14 +91,6 @@ uart_im2_rx_isr:
     push bc
     push de
     push hl
-    ld bc, NEXTREG_SELECT
-    in a, (c)
-    push af                     ; preserve caller's selected NextReg
-    ld a, NEXTREG_INT_STAT_2
-    out (c), a
-    inc b
-    ld a, UART_IM2_RX_MASK      ; clear software status bits 0..1 before draining
-    out (c), a
     ld b, 255
     call uart_ring_drain_fast   ; A = stored, CF=1 if ring full
     jr c, uart_im2_isr_mask     ; prevent livelock when ring cannot take more
@@ -99,16 +99,13 @@ uart_im2_rx_isr:
     jr z, uart_im2_isr_done
 uart_im2_isr_mask:
     ld bc, NEXTREG_SELECT
-    ld a, NEXTREG_INT_EN_2
-    out (c), a
-    inc b
     in a, (c)
-    and 0xFC                    ; mask UART0 RX bits 0..1, preserve bits 2..7
-    out (c), a
-uart_im2_isr_done:
-    pop af                      ; restore caller's selected NextReg
+    push af                     ; preserve caller's selected NextReg
+    call uart_im2_disable       ; IFF2=0 here: returns with interrupts off
+    pop af
     ld bc, NEXTREG_SELECT
     out (c), a
+uart_im2_isr_done:
     pop hl
     pop de
     pop bc

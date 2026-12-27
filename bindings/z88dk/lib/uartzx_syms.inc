@@ -17,7 +17,8 @@
     GLOBAL uart_try_write, uart_tx_idle, uart_flush_budget
     GLOBAL uart_esp_reset, uart_esp_reset_assert, uart_esp_reset_release
     GLOBAL uart_flow_enable, uart_flow_disable
-    GLOBAL uart_read_block_now, uart_write_block_fast, uart_dma_read_block
+    GLOBAL uart_read_block_now, uart_read_near_full
+    GLOBAL uart_write_block_fast, uart_dma_read_block
     GLOBAL uart_im2_enable, uart_im2_disable, uart_im2_rx_isr, uart_ring_drain_fast
     GLOBAL uart_baud_9600, uart_baud_19200, uart_baud_38400, uart_baud_57600
     GLOBAL uart_baud_115200, uart_baud_230400, uart_baud_460800, uart_baud_576000
@@ -29,6 +30,8 @@
     GLOBAL UART_ERROR_MASK, UART_STATUS_MASK, UART_SELECT_ESP
     GLOBAL UART_FRAME_RESET, UART_FRAME_8N1
     GLOBAL NEXTREG_SELECT, NEXTREG_DATA, NEXTREG_RESET, NEXTREG_VIDEO_TIMING
+    GLOBAL NEXTREG_INT_EN_2, NEXTREG_INT_STAT_2
+    GLOBAL UART_IM2_RX_AVAIL, UART_IM2_RX_NEAR_FULL, UART_IM2_RX_MASK, UART_DMA_RX_MAX
     GLOBAL UART_TX_POLLS, UART_FLUSH_QUIET, UART_FLUSH_MAX, UART_IDLE_POLLS
     GLOBAL UART_RESET_FRAMES
 

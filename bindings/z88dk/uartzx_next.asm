@@ -9,6 +9,7 @@
     INCLUDE "lib/next_flush_budget.asm"
     INCLUDE "lib/next_read_block.asm"
     INCLUDE "lib/next_read_block_now.asm"
+    INCLUDE "lib/next_read_near_full.asm"
     INCLUDE "lib/next_write_block.asm"
     INCLUDE "lib/next_try_write.asm"
     INCLUDE "lib/next_tx_idle.asm"

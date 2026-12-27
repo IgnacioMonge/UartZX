@@ -125,22 +125,14 @@ probe_soak_tx_pattern_store:
     ld a, b
     or c
     jr nz, probe_soak_tx_loop
-    IFDEF PROBE_BATTERY
-    ld a, (probe_batch_blocks)
-    cp 1
-    jr nz, probe_soak_payload_sent
-    ENDIF
-    xor a
+    xor a                       ; each payload ends here, a battery sends four
     ld (probe_soak_tx_active), a
-probe_soak_payload_sent:
     call probe_soak_wait_send
     jr c, probe_soak_timeout
     IFDEF PROBE_BATTERY
     ld hl, probe_batch_blocks
     dec (hl)
     jr nz, probe_soak_tx_start
-    xor a
-    ld (probe_soak_tx_active), a
     ENDIF
 probe_soak_rx_wait:
     call probe_soak_service

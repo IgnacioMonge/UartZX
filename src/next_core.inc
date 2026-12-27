@@ -225,17 +225,13 @@ uart_write_send:
     or a                        ; CF=0
     ret
 uart_write_status:
-    cp UART_TX_FULL
-    jr z, uart_write_full
-    call uart_latch_rx_error
-    and UART_TX_FULL
-    jr z, uart_write_send
-uart_write_full:
     push de
-    ld de, UART_TX_POLLS
+    ld de, UART_TX_POLLS + 1    ; the sample already taken counts
+    jr uart_write_check
 uart_write_wait:
     in a, (c)
     and UART_STATUS_MASK
+uart_write_check:
     cp UART_RX_OVERFLOW
     call nc, uart_latch_rx_error
     and UART_TX_FULL

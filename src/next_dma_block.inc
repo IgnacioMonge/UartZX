@@ -4,10 +4,12 @@
 ; Hardware validation & caveats (Next core 3.02.04, board ID 2, 2 Mbaud RTS/CTS):
 ;   - Verified on physical Next hardware: 16384/16384 B RX (38 zxnDMA bursts =
 ;     14592 B + tail fallback), 0 mismatches, 0 UART errors.
-;   - That run used the 1.0.0 body. The registers and jumps around it were
-;     rearranged afterwards and have not run on hardware. A one-off run of
-;     both bodies over 480 cases, not kept here, found every port access
-;     (address, value and order) and every result the same;
+;   - That run used the 1.0.0 body. The code was rearranged afterwards, the
+;     fixed values now go out with OTIR, and this version has not run on
+;     hardware. OTIR leaves its count on the high address byte; the core
+;     decodes only the low one for this port (ports.txt). A one-off run of
+;     both bodies over 2000 random cases, not kept here, found the same
+;     values in the same order and the same results;
 ;     tests/test_next_phase3.py pins the bytes written to port 0x6B.
 ;   - TX DMA to UART_TX (0x133B) is intentionally omitted: real Next core
 ;     3.02.04 silicon re-transmits stale TX FIFO BRAM contents across A->B
@@ -70,33 +72,19 @@ uart_dma_len_ok:
     di
     push af                     ; [AF_iff]
     push bc                     ; [len, AF_iff]
-    ld h, b
-    ld l, c                     ; HL = len
-    ld bc, UART_DMA_PORT
-    ld a, UART_DMA_RESET
-    out (c), a
-    ld a, UART_DMA_WR0_A2B
-    out (c), a
-    ld a, UART_RX & 0xFF
-    out (c), a                  ; Port A low (0x143B)
-    ld a, UART_RX / 256
-    out (c), a                  ; Port A high
-    out (c), l                  ; Len low
-    out (c), h                  ; Len high
-    ld a, UART_DMA_WR1_IO_FIX
-    out (c), a
-    ld a, UART_DMA_WR2_MEM_INC
-    out (c), a
-    ld a, UART_DMA_WR4_CONT
-    out (c), a
+    ld hl, uart_dma_program
+    ld bc, 4 * 256 + UART_DMA_PORT ; the port decodes only its low byte
+    otir                        ; reset, WR0, port A
+    ex (sp), hl                 ; HL = len, table pointer on the stack
+    out (c), l
+    out (c), h
+    ex (sp), hl
+    ld b, 3
+    otir                        ; WR1, WR2, WR4
     out (c), e                  ; Port B low
     out (c), d                  ; Port B high
-    ld a, UART_DMA_WR5_STOP
-    out (c), a
-    ld a, UART_DMA_LOAD
-    out (c), a
-    ld a, UART_DMA_ENABLE
-    out (c), a
+    ld b, 3
+    otir                        ; WR5, LOAD, ENABLE
     pop bc                      ; BC = len
     ex de, hl
     add hl, bc                  ; HL = dst + len
@@ -105,3 +93,7 @@ uart_dma_len_ok:
     ret po
     ei
     ret
+uart_dma_program:
+    defb UART_DMA_RESET, UART_DMA_WR0_A2B, UART_RX & 0xFF, UART_RX / 256
+    defb UART_DMA_WR1_IO_FIX, UART_DMA_WR2_MEM_INC, UART_DMA_WR4_CONT
+    defb UART_DMA_WR5_STOP, UART_DMA_LOAD, UART_DMA_ENABLE
