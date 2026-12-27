@@ -244,6 +244,8 @@ CTS or the ESP. This pointed to the timing of B's status read. Gaining
 different points in each iteration. A remains available for applications
 that need the 63 B footprint. Both expose the same
 [calling convention](integration.md#interleaving-divmmc--zx-uno-rx-and-tx).
+The linked file has a later change in its retry path, made on 2026-12-19 and
+tested only in emulation.
 
 One physical launch of `DFAST12.SNA` compared both routines on a Classic
 divTIESUS at nominal 3.5 MHz with the ESP set to 115200 baud, 8N1 and CTS.

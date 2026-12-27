@@ -282,7 +282,7 @@ socket and sender thread.
 
 Raw evidence is preserved locally in
 `work/next-soak-run-01/{run.json,telemetry.jsonl,summary.json,UXPROBE.NEX}`.
-Software checks comprise eight CPU/protocol tests, fifteen host tests and a
+Software checks then comprised eight CPU/protocol tests, fifteen host tests and a
 separate read-only integration review. The 60 Hz duration branch has CPU
 coverage; this physical run used the 15000-frame branch. This adds a roughly
 ten-minute sustained duplex result on one Next. It does not establish hours of

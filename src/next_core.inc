@@ -57,7 +57,7 @@
 ;   uart_ready       CF=1 when a byte is waiting and no error is latched; the
 ;                    byte stays waiting. Destroys A, BC.
 ;   uart_write       A = byte. CF=0 queued. CF=1 not sent: the TX FIFO stayed
-;                    full for UART_TX_POLLS samples, or an earlier write
+;                    full for UART_TX_POLLS + 1 samples, or an earlier write
 ;                    failed. The failure latches (uart_tx_failed) until
 ;                    uart_init. Preserves A, BC, DE, HL.
 ;   uart_flush       Discard input until UART_FLUSH_QUIET consecutive samples

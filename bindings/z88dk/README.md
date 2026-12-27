@@ -66,8 +66,8 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
   receive errors.
 - **AY backend:** a write cannot fail (`uartzx_write`, `uartzx_try_write` and
   `uartzx_tx_failed` return `0`); every routine that touches the port returns
-  with interrupts enabled and uses the alternate registers; keep code and
-  stack in uncontended memory. `uartzx_ready()` sees only a second byte
+  with interrupts enabled, and those that receive or flush use the alternate
+  registers; keep code and stack in uncontended memory. `uartzx_ready()` sees only a second byte
   already held, so `while (!uartzx_ready());` never ends: poll with
   `uartzx_read()`. `uartzx_init_keep_mixer()` and `uartzx_esp_set_9600()`
   exist only here.
@@ -107,9 +107,10 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
   `uartzx_ring_read(buf, room)` copies up to `min(room, 255)` queued bytes in
   one call (`21 T` per byte plus setup) and returns the count.
 - **Next `zxnDMA` RX bursts (`uartzx_dma_read_block`):** transfers up to
-  `384` RX bytes when `RX_NEAR_FULL` is set and no DMA audio/sprite user is
-  active (the 1.0.0 code was hardware-verified on Next core `3.02.04`; the
-  current one has only run in the model). Returns `0` below `384` B so the
+  `384` RX bytes when `RX_NEAR_FULL` is set. The caller must make sure that
+  no DMA audio/sprite user is active: the routine cannot see one. (The 1.0.0
+  code was hardware-verified on Next core `3.02.04`; the current one has only
+  run in the model.) Returns `0` below `384` B so the
   caller falls back to `uartzx_read_block_now()`. Use
   `uartzx_write_block()` for TX (`zxnDMA -> 0x133B` re-sends stale FIFO BRAM
   contents on real Next `3.02.04` silicon).

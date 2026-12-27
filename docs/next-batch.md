@@ -161,7 +161,7 @@ DONE reported 115200, flow off, frame register `18` hex, no RX errors and step
 the connection. `run.json`, the generated plan, NEX, symbols, raw telemetry and
 the complete summary remain in `work/next-batch-run-02`.
 
-Software validation comprises 17 CPU/protocol regressions, 31 host regressions,
+Software validation then comprised 17 CPU/protocol regressions, 31 host regressions,
 an independent repair review, and the final modular-selection test with both
 assemblers and separate-object linking. At the time of the hardware run,
 [the integration selection](../examples/next_flow_uart.inc) used 367 code/read-only

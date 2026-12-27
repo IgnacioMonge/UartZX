@@ -26,9 +26,10 @@
 /*
  * Shared API (every backend). On AY a write always succeeds: uartzx_write and
  * uartzx_try_write return 0 and uartzx_tx_failed stays 0. The AY routines
- * return with interrupts enabled and use the alternate registers. On AY
- * uartzx_ready sees only a second byte already held, so a loop that waits
- * for it never ends: poll with uartzx_read.
+ * that touch the port return with interrupts enabled; those that receive or
+ * flush use the alternate registers. On AY uartzx_ready sees only a second
+ * byte already held, so a loop that waits for it never ends: poll with
+ * uartzx_read.
  */
 extern void uartzx_init(void);
 extern int16_t uartzx_read(void);

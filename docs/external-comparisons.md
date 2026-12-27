@@ -2,8 +2,8 @@
 
 This review compares the versions cited in the supplied audit, retrieved on
 2026-11-17. It does not silently substitute a project's current default branch.
-UartZX is commit `9576251` plus this working tree's optional recovery/TX leaves
-and AY recovery/model corrections. External source stays outside the product.
+UartZX is commit `9576251` plus the optional recovery/TX leaves and AY
+recovery/model corrections committed that day as `0b8e72e`. External source stays outside the product.
 
 The question for each implementation is what UartZX should adopt, retain or
 leave to its caller. Whole applications are not interchangeable with a transport
@@ -155,9 +155,10 @@ on an ESP adapter that leaves it high. Removing the wait changes that contract.
 | Data/ABI | C status code and pointer output; uses alternate registers | CF/A result; preserves DE/HL for shared transport ABI |
 
 The loops share recognizable bit-counter and delay structure. They are a
-valuable independent timing reference, but the bit schedules are not identical:
-z88dk TX has three fine-tuning NOPs where UartZX has four. Changing that byte
-changes every bit, so copying a smaller loop is not a harmless optimization.
+valuable independent timing reference. z88dk TX has three fine-tuning NOPs, as
+UartZX had until the 2026-11-22 size pass; its present loop has none and keeps
+the bit time. One byte more or less in such a loop changes every bit, so copying
+a smaller loop is not a harmless optimization.
 Runtime speed selection also requires RAM and revalidation of start/late/stop
 windows, rather than only importing the baud lookup values.
 
@@ -258,7 +259,8 @@ be treated as a whole stream. Long DI sections, SD I/O, changing MMU windows
 or a competing status reader remain integration hazards. The author's warning
 about missed interrupts therefore matters even with large buffers.
 
-An optional UartZX IRQ adapter would need a single UART/status owner, a defined
+An IRQ adapter, such as the optional `next_im2_ring.inc` that UartZX has for the
+Next since 2026-12-01, needs a single UART/status owner, a defined
 resident mapping, bounded handler work, atomic producer/consumer indices,
 overflow/error transfer, interrupt-vector ownership and installation/removal
 rules. AY cannot share the same autonomous RX model: its receive operation
@@ -607,10 +609,11 @@ AY backend of UartZX has still not run on physical hardware.
 
 ## Adoption and evidence limits
 
-The operational additions are optional Next leaves: TX idle (13 code bytes)
+The operational additions are optional Next leaves: TX idle (18 code bytes)
 and effective fast-rate metadata (32 data bytes), with zero new persistent
 state. The earlier global-budget flush and immediate TX leaves also match
-concrete needs found in the comparison. Existing timed AY loops remain intact.
+concrete needs found in the comparison. It changed no timed AY loop; the
+2026-11-22 size pass rewrote them later with the same bit times.
 The later optional flow-control leaf adds 32 code bytes and no state; callers
 explicitly enable or disable it after handling board/ESP prerequisites.
 

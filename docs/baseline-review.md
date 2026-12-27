@@ -123,7 +123,8 @@ each read. It becomes the AY base as it is.
 ## Contradictions between the drivers
 
 These were the first backlog. `design.md` records how each was settled for
-each backend; hardware flow control on the Next (item 8) is open.
+each backend; hardware flow control on the Next (item 8) is now the optional
+`next_flow.inc`.
 
 1. **2,000,000 baud table.** NetManZX has `14,14,15,15,15,16,16,13`,
    BridgeZXadv `14,14,15,15,16,16,17,14`. Three clocks fall exactly between
@@ -180,7 +181,7 @@ the receive loop BridgeZXadv inlines in `net.asm`, not from `uart_read`.
   SpecTalkZX keep no cache; SpecTalkZX states why: RTS holds the ESP while a
   byte is pending. That matches the divTIESUS HDL above, and both run on the
   maintainer's divTIESUS. The cache only earns its cost on hardware where a
-  status read clears RX-ready, which is still unverified for the ZX-Uno core.
+  status read clears RX-ready. The ZX-Uno core and the divTIESUS CPLD do not.
 - **Next, error policy.** The base and NetChessZX latch a fault and refuse
   reads until a reset or flush. SpecTalkZX does the opposite on purpose: it
   marks a gap in its ring, drains the FIFO and resumes, because a latch "muted
@@ -192,10 +193,10 @@ the receive loop BridgeZXadv inlines in `net.asm`, not from `uart_read`.
 - **Only in SpecTalkZX:** RX is pumped into its ring during a TX wait; a TX
   timeout latches and blocks later sends until reinit; the init flush reads a
   fixed 512 times instead of stopping at the first empty poll. Its Next driver
-  depends on seven application symbols, so none of this is extractable as is.
+  depends on nine application symbols, so none of this is extractable as is.
 
-Backlog from this check: make the divMMC cache optional once the ZX-Uno core
-is verified; give the Next backend a lean raw read with the error policy
+Backlog from this check, all settled since in `design.md`: make the divMMC
+cache optional once the ZX-Uno core is verified; give the Next backend a lean raw read with the error policy
 layered on top; decide on the TX failure latch and the fixed-length flush.
 
 ## Constraints on the canonical design
@@ -215,7 +216,7 @@ layered on top; decide on the TX failure latch and the fixed-length flush.
   `READ_STATUS` macro directly in its payload loops (its Next loop costs
   165 T per byte by its own trace). The canonical driver must expose its
   constants and state, not only callable routines. `src/` has no macros, so
-  `next.inc` documents the four-instruction status read for a consumer to
+  `next_core.inc` documents the four-instruction status read for a consumer to
   inline; BridgeZXadv would keep its `READ_STATUS` macro on its own side.
 - **Test harness.** The Python `z80` package (1.2.0) already drives assembled
   binaries in NetManZX (`tests/audit_regression.py`), BridgeZXadv

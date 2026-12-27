@@ -252,6 +252,10 @@ from its first release.
   `BrokenPipeError`, depending on which side closed the socket first.
 - The headers of `next_core.inc`, `next_im2_ring.inc`, `next_reset.inc` and
   `next_esp_reset.inc` state which NextReg each routine leaves selected.
+- The [external comparisons](docs/external-comparisons.md) and the
+  [baseline review](docs/baseline-review.md) no longer present as current what
+  has changed since: the size of `uart_tx_idle`, the AY transmit loop, the
+  IM2 receiver, the Next flow control and a backlog already settled.
 
 ## [1.0.0] - 2026-12-02
 
