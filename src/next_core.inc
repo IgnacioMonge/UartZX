@@ -225,8 +225,9 @@ uart_write_send:
     or a                        ; CF=0
     ret
 uart_write_status:
+uart_write_full:                ; BridgeZX patches the retry count at +3 for RTS
     push de
-    ld de, UART_TX_POLLS + 1    ; the sample already taken counts
+    ld de, UART_TX_POLLS
     jr uart_write_check
 uart_write_wait:
     in a, (c)
@@ -236,9 +237,9 @@ uart_write_check:
     call nc, uart_latch_rx_error
     and UART_TX_FULL
     jr z, uart_write_room
-    dec de
     ld a, d
     or e
+    dec de                      ; preserve Z from the retry count before DEC
     jr nz, uart_write_wait
     pop de
     inc a

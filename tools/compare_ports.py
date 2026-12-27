@@ -16,9 +16,11 @@ fall on the same T-state. --bitdelay replaces UART_BIT_DELAY in both trees.
 
 Not covered: uart_esp_reset (it needs frame interrupts) and the leaves that
 PARTS leaves out, such as the DMA, IM2 and ring ones; the test suite runs them.
-Files of src/ that changed and were not run are named at the end. Stack depth is
-read from a fill pattern: a pushed byte that happens to equal the pattern is not
-counted, so depths can differ by a byte or two.
+The final warning lists removed .inc files and changed ones with no entry
+point called directly in this run. A call covers neither every branch nor
+every routine in the file. Stack depth is read from a fill pattern: a pushed
+byte that happens to equal the pattern is not counted, so depths can differ
+by a byte or two.
 
 Needs what the tests need: sjasmplus on PATH and the Python z80 package.
 """
@@ -322,18 +324,18 @@ def run(d, device, backend, routine, seed, regs, state, memory):
     return result, list(device.trace), took, depth
 
 
-def not_run(src, backends):
-    """Files of src/ that differ from the base and that no driver here includes."""
+def compared_files(backend, calls):
+    """Only count sampled entry points in this backend's own includes."""
     tree, seen = ROOT / "src", set()
-    todo = [part for backend in backends for part in (*PARTS[backend], OPTIONAL.get(backend, ""))]
+    todo = [*PARTS[backend], OPTIONAL.get(backend, "")]
     while todo:
         name = todo.pop()
         if name not in seen and (tree / name).is_file():
             seen.add(name)
-            todo += re.findall(r'^\s*include "([^"]+)"', (tree / name).read_text(), re.M)
-    changed = {path.name for path in tree.glob("*.inc") if not (src / path.name).is_file()
-               or (src / path.name).read_bytes() != path.read_bytes()}
-    return sorted(changed - seen)
+            text = (tree / name).read_text(encoding="utf-8")
+            todo += re.findall(r'^\s*include "([^"]+)"', text, re.M)
+            if calls.intersection(re.findall(r"^(\w+):", text, re.M)):
+                yield name
 
 
 def compare(src, backend, cases, seed, delay):
@@ -408,7 +410,7 @@ def compare(src, backend, cases, seed, delay):
             dt, ds = took_delta[routine], depth_delta[routine]
             print(f"  {routine:24s} n={sum(dt.values()):5d}  T-states {min(dt):+d}..{max(dt):+d} "
                   f"(most {dt.most_common(1)[0][0]:+d})  stack {min(ds):+d}..{max(ds):+d}, peak {peak[routine]}")
-    return bad
+    return bad, set(took_delta)
 
 
 def main():
@@ -422,11 +424,17 @@ def main():
     backends = list(PARTS) if options.backend == "all" else [options.backend]
     with tempfile.TemporaryDirectory() as tmp:
         src = base_sources(options.base, tmp)
-        bad = sum(compare(src, backend, options.cases, options.seed, options.bitdelay)
-                  for backend in backends)
-        skipped = not_run(src, backends)
+        tree = ROOT / "src"
+        skipped = {p.name for p in tree.glob("*.inc") if not (src / p.name).is_file()
+                   or (src / p.name).read_bytes() != p.read_bytes()}
+        skipped.update(p.name for p in src.glob("*.inc") if not (tree / p.name).is_file())
+        bad = 0
+        for backend in backends:
+            differences, calls = compare(src, backend, options.cases, options.seed, options.bitdelay)
+            bad += differences
+            skipped.difference_update(compared_files(backend, calls))
     if skipped:
-        print("changed but not run here: " + ", ".join(skipped))
+        print("changed but not run here: " + ", ".join(sorted(skipped)))
     return 1 if bad else 0
 
 

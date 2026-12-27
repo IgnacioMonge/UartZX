@@ -91,11 +91,13 @@ zcc +zxn -vn -clib=sdcc_iy -IUartZX/bindings/z88dk -Ca-IUartZX/src -Ca-IUartZX/b
   Use that index with `uartzx_baud_khz_1152000` or `uartzx_baud_khz_2000000`
   for the ESP's `AT+UART_CUR` rate. Keep the table mapped and the UART
   under exclusive control. See [rate changes](../../docs/integration.md#next-tx-completion-and-effective-fast-rates).
-- **Next `uartzx_esp_reset()`:** holds the reset for 25 frames with `HALT`.
-  Call it with interrupts and the frame interrupt enabled. z88dk starts
-  `+zxn` programs with `DI`: without `intrinsic_ei()` first, the call never
-  returns and the ESP stays in reset. `uartzx_esp_reset_assert()` and
-  `uartzx_esp_reset_release()` return at once, for a wait of your own.
+- **Next `uartzx_esp_reset()`** resets both the ESP and the expansion bus.
+  It waits for 25 interrupts using `HALT`. Enable interrupts and leave only
+  the video frame interrupt active for a hold of about 25 frames. Other
+  interrupt sources shorten the hold. The default `+zxn` startup leaves
+  interrupts disabled. Call `intrinsic_ei()` first or the wait can hang
+  with reset asserted. If other interrupts must stay active, time the pulse
+  yourself with [`uartzx_esp_reset_assert()` and `uartzx_esp_reset_release()`](../../docs/integration.md#reset-waits-and-overlays).
 - **256-byte RX ring (`uartzx_ring_*`):** pass a 256-byte-aligned buffer
   (`((uint16_t)buf & 0xFFu) == 0`, capacity 255 bytes). Portable C alignment:
   `static uint8_t raw[512]; uint8_t *ring = (uint8_t *)(((uint16_t)raw + 255u) & 0xFF00u);`.

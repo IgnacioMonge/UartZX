@@ -757,6 +757,15 @@ class Next(unittest.TestCase):
         self.assertGreater(self.uart.full_seen, 0, "the FIFO never filled")
         self.assertEqual(self.uart.sent, data)
 
+    def test_bridgezx_can_extend_the_tx_wait(self):
+        d = self.d
+        wait = d.symbols["uart_write_full"]
+        self.assertEqual(bytes(d.m.memory[wait:wait + 4]), b"\xd5\x11\x00\x10")
+        d.m.memory[wait + 3] = 0x80
+        self.uart.tx_stuck = True
+        d.call("uart_write", a=0x55)
+        self.assertEqual((d.carry, d.io, d.byte("uart_tx_failed")), (True, 32769, 1))
+
     def test_write_fails_closed(self):
         d = self.d
         self.uart.tx_stuck = True

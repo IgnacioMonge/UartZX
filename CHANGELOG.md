@@ -202,6 +202,9 @@ from its first release.
 
 ### Fixed
 
+- Restored the Next `uart_write_full` label and retry operand used by
+  BridgeZX to extend the TX wait when the ESP uses RTS. The optimized
+  writer keeps its size, cycle counts and original retry limit.
 - [design.md](docs/design.md) gave 351 bytes for the complete Next backend
   with its state; 1.0.0 took 356. A regression test now checks the size range
   that the READMEs give for the full drivers with `send.inc`.
@@ -232,9 +235,10 @@ from its first release.
   the READMEs names `divmmc_fast.inc`, the file its 88 B belong to:
   `divmmc_fast_open.inc` runs into whatever follows it. The totals row says
   what it leaves out and a second one adds the ring, DMA and IM2 leaves.
-- `uartzx.h` and `bindings/z88dk/README.md` state that `uartzx_esp_reset()`
-  needs interrupts enabled. z88dk starts `+zxn` programs with `DI`, so the
-  documented build stopped in its `HALT` with the ESP held in reset.
+- The z88dk header and guide explain how to avoid hanging in
+  `uartzx_esp_reset()` with the ESP and expansion bus held in reset.
+  Enable interrupts first. The routine counts 25 interrupts, so additional
+  sources shorten the hold below the expected 25 video frames.
 - The Next battery build of the [NEX probe](docs/next-batch.md) counted
   bytes received between the four `CIPSEND` payloads of a chunk as RX/TX
   overlap, so it could report overlap where there was none. It now counts
@@ -246,8 +250,9 @@ from its first release.
   if the application's `_frame_wait` changed B, as a C function may.
 - The IM2 header and the [integration guide](docs/integration.md#polling-and-interrupt-driven-games)
   state that `uart_im2_disable` does not cancel a request already latched.
-- `tools/compare_ports.py` names the changed files of `src/` that it does
-  not run; before, it reported no differences for them.
+- `tools/compare_ports.py` flags removed includes and changed files in
+  `src/` with no directly sampled entry point, including the frame-wait
+  reset even when both individual reset controls were exercised.
 - A batch test of the probe collector failed at times with
   `BrokenPipeError`, depending on which side closed the socket first.
 - The headers of `next_core.inc`, `next_im2_ring.inc`, `next_reset.inc` and

@@ -93,10 +93,10 @@ extern void uartzx_im2_rx_isr(void);
 extern void uartzx_esp_reset_assert(void);
 extern void uartzx_esp_reset_release(void);
 /*
- * Holds the reset for 25 frames with HALT: call it with interrupts and the
- * frame interrupt enabled. z88dk starts +zxn programs with DI; without
- * intrinsic_ei() first the call never returns and the ESP stays in reset.
- * _assert and _release return at once, for a wait of your own.
+ * Resets the ESP and expansion bus for 25 HALTs. Enable interrupts first
+ * (intrinsic_ei() after the default +zxn startup) or the wait can hang.
+ * For about 25 frames, enable only the video frame interrupt. Other IRQs
+ * shorten the hold. Use _assert and _release for a timed pulse of your own.
  */
 extern void uartzx_esp_reset(void);
 /* After uartzx_init(), the saved timing avoids NextReg access and IRQ masking. */
