@@ -5,6 +5,7 @@ import re
 import socket
 import sys
 import tempfile
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -18,6 +19,20 @@ sys.path.insert(0, str(ROOT / "tools"))
 import divmmc_diag as diag
 
 
+class PacedCapture(diag.Capture):
+    """Hold the emulated clock while the PC syncs its files.
+
+    The Z80 waits 250 frames for the answer: 5 s on a real machine, but a
+    fraction of a second here, less than a slow disk may take.
+    """
+
+    clock = threading.Lock()
+
+    def sync(self, i):
+        with self.clock:
+            super().sync(i)
+
+
 def boot(folder, capture, device=TransparentEsp):
     image = (folder / "imagen" / "DIAG.SNA").read_bytes()
     manifest = json.loads((folder / "manifest.json").read_text())
@@ -27,11 +42,19 @@ def boot(folder, capture, device=TransparentEsp):
     pc = int.from_bytes(ram[sp - 0x4000 : sp - 0x4000 + 2], "little")
     peer, esp = socket.socketpair()
     with peer, esp, ThreadPoolExecutor(max_workers=1) as pool:
-        host = pool.submit(diag.collect, peer, capture, manifest, "emulation")
+        channel = PacedCapture(peer, capture, "emulation")
+        host = pool.submit(diag.collect, peer, capture, manifest, "emulation", channel)
         esp.settimeout(8)
         uart = device(esp)
         cpu = Driver((), uart, linked=({0x4000: ram}, {}))
         cpu.m.pc, cpu.m.sp = pc, sp + 2
+        read = uart.inp
+
+        def paced(port):
+            with channel.clock:
+                return read(port)
+
+        uart.inp = paced
         # The next frame may already have pushed a new IRQ return address.
         output = uart.out
 
